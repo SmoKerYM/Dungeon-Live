@@ -3,9 +3,9 @@
  *
  * 负责：渲染 banner（DM 版：设置怪物 AC、「让玩家知道怪物AC」开关、✕ 结束；玩家版：只读），
  *       切换聊天窗的战斗配色，战斗开始 / 结束时在聊天里插一条系统提示。
- * 不负责：口令识别与命中判定（服务端 lib/combat/）、骰子卡片上的命中 / 未命中（game.html 的 buildDiceCard）。
+ * 不负责：口令识别与命中判定（服务端 lib/combat/）、骰子卡片上的命中 / 未命中（public/game/dice-card.js 的 buildDiceCard）。
  *
- * 谁引入：game.html 在主 <script> 之后引入并调用 Combat.init(...)；joinSuccess 时调 Combat.sync(data.combat)。
+ * 谁引入：game.html 引入本文件，public/game/main.js 调 Combat.init(...)；joinSuccess（public/game/session.js）时调 Combat.sync(data.combat)。
  * 依赖：init 传进来的 { socket, panelEl, isDM, escapeHtml, addSystemMessage }。
  */
 (function () {

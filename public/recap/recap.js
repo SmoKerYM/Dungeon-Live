@@ -5,10 +5,10 @@
  *       DM 视角的录制按钮（点一下开始、再点一下结束）、处理状态、重试 / 清空（点两下）、手改后同步；
  *       结束录制 / 重试时把文本框的当前内容一并发给服务端，作为 AI 修订的底稿；
  *       玩家视角只读，没有内容时显示「等待 DM 进行讲述」。
- * 不负责：面板本身的悬浮展开 / 固定 / 拖拽 / 缩放（game.html 的浮动窗口系统管，
+ * 不负责：面板本身的悬浮展开 / 固定 / 拖拽 / 缩放（public/game/panels.js 的浮动窗口系统管，
  *         面板外壳和左侧「前情」按钮是写在 game.html 里的静态标记）。
  *
- * 谁引入：game.html，在主 <script> 之后引入本文件，然后调用 Recap.init({...})。
+ * 谁引入：game.html 引入本文件，public/game/main.js 调用 Recap.init({...})。
  * 依赖：init 传进来的 { socket, mountEl, isDM }；
  *       音频降采样复用语音掷骰的 /voice-roll/pcm-worklet.js（16kHz / PCM16 单声道，每 100ms 一帧）。
  *
@@ -43,7 +43,7 @@
     let clearArmTimer = null; // 「清空」已点过一下、等确认
 
     /**
-     * 初始化。由 game.html 在主脚本之后调用一次。
+     * 初始化。由 public/game/main.js 调用一次。
      * @param {object} opts
      * @param {object} opts.socket       已连接的 socket.io 客户端
      * @param {HTMLElement} opts.mountEl  #panel-recap 的 .float-panel-body

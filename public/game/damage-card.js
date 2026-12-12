@@ -4,13 +4,13 @@
  * 负责：把 dice 条目的 `damage` 字段渲染成骰子卡片底部的一行——
  *       标签、表达式、逐颗骰子与调整值的明细、总伤害；没投出来时写清为什么没投。
  * 不负责：掷骰与数值（服务端 lib/voice-roll/dice.js 是唯一口径）、
- *         骰子卡片其余部分（game.html 的 buildDiceCard）。
+ *         骰子卡片其余部分（public/game/dice-card.js 的 buildDiceCard）。
  *
- * 谁引入：game.html，在主 <script> 之前引入本文件；buildDiceCard 里只有一行
- *         `window.DamageCard.html(entry.damage, escapeHtml)` 的钩子。
- * 依赖：调用方传进来的 escapeHtml（复用 game.html 那份，不偷用全局变量）；
+ * 谁引入：game.html 的 <head>；buildDiceCard 里只有一行
+ *         `window.DamageCard.html(entry.damage, escapeHtml, { missed })` 的钩子。
+ * 依赖：调用方传进来的 escapeHtml（public/game/core.js 那份，不偷用全局变量）；
  *       明细行排版用 /shared/dice-card.js 的 DiceCardShared.formatBreakdown（和服务端同一份），
- *       game.html 在本文件之前加载它。
+ *       game.html 在本文件之前加载它（都在 <head> 里）。
  */
 (function () {
     'use strict';

@@ -33,8 +33,8 @@ const io = new Server(server, {
 // 静态文件服务
 const staticOptions = {
   setHeaders(res, filePath) {
-    // 绝大部分 CSS/JS 都内联在 HTML 里，HTML 一旦被缓存，等于整个前端被冻在旧版本。
-    // 独立的 .js / .css 同理：被启发式缓存住，玩家拿到的就是旧版前端。
+    // 前端没有构建步骤、文件名里也没有内容哈希：任何一个 html / js / css 被浏览器启发式缓存住，
+    // 玩家拿到的就是那部分的旧版前端。
     // no-cache 只是要求每次带 ETag 回源校验，内容没变仍走 304，开销很小。
     if (/\.(html|js|css)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
   }

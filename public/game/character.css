@@ -1,0 +1,269 @@
+/* 角色卡面板（列表、顶栏、AI 总结、属性 / 豁免 / 技能、专长、按钮）与通用提示条。
+ * 从 game.html 原样切出；这几个 css 文件按 game.html 里 <link> 的顺序层叠，别调换顺序。 */
+/* 角色卡视图 */
+#character-view { display: block; position: relative; }
+/* ===== 角色卡（浮动窗口内，紧凑 + 磨砂玻璃） ===== */
+.char-toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
+.char-toolbar button, .char-toolbar select {
+    padding: 7px 12px; font-size: 12px; font-weight: 600;
+    border: 1px solid var(--glass-border); border-radius: 9px;
+    background: rgba(255,255,255,0.07); color: #dbe2f0;
+    cursor: pointer; transition: background 0.15s, color 0.15s;
+}
+.char-toolbar button:hover, .char-toolbar select:hover { background: rgba(255,255,255,0.16); color: #fff; }
+.char-toolbar select { flex: 1; min-width: 0; }
+.char-toolbar select option { background: #1b1e27; }
+
+/* DM 角色列表 */
+#char-list {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid var(--glass-border);
+    border-radius: 10px; padding: 10px; margin-bottom: 12px;
+}
+#char-list h3 { margin: 0 0 8px; color: #9aa4bb; font-size: 12px; font-weight: 600; }
+.char-list-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 7px 10px; background: rgba(255,255,255,0.06);
+    border-radius: 8px; margin-bottom: 5px; cursor: pointer;
+    font-size: 12px; transition: background 0.15s;
+}
+.char-list-item:hover { background: rgba(93, 173, 226, 0.22); }
+.char-list-item .name { font-weight: 600; }
+.char-list-item .view-btn {
+    padding: 3px 10px; background: rgba(255,255,255,0.1);
+    border: 1px solid var(--glass-border); border-radius: 6px;
+    color: #dbe2f0; font-size: 11px; cursor: pointer;
+}
+/* 名字占满剩余宽度，点哪儿都能打开这张卡（✕ 除外） */
+.char-list-item .char-open { flex: 1; min-width: 0; }
+/* 删除：小红叉，点第一下变成「确认删除？」，3 秒内再点才真的删 */
+.char-list-item .char-del {
+    flex-shrink: 0; margin-left: 8px;
+    padding: 2px 8px; border-radius: 6px;
+    border: 1px solid transparent; background: transparent;
+    color: #e06c5f; font-size: 12px; line-height: 1.4; cursor: pointer;
+    opacity: 0.55; transition: opacity 0.15s, background 0.15s;
+}
+.char-list-item:hover .char-del { opacity: 1; }
+.char-list-item .char-del:hover { background: rgba(231,76,60,0.18); }
+.char-list-item .char-del.locked {
+    color: #7a8399; cursor: default; opacity: 0.5; font-size: 11px;
+}
+.char-list-item .char-del.locked:hover { background: transparent; }
+.char-list-item .char-del.armed {
+    opacity: 1; font-size: 11px;
+    background: rgba(231,76,60,0.85); color: #fff;
+    border-color: rgba(231,76,60,0.9);
+}
+
+#char-sheet { display: none; }
+#char-sheet.visible { display: block; }
+
+/* 顶部一行：姓名 / 血量 / 护甲 / 熟练加值 */
+.char-header {
+    display: grid; grid-template-columns: 1fr auto auto auto; gap: 10px;
+    align-items: end; margin-bottom: 12px;
+}
+.char-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* 血量、护甲、熟练加值的数字是居中的，标题默认左对齐就会偏在数字左边一截，
+   所以除了姓名那栏（输入框内容左对齐），标题一律跟着数字居中 */
+.char-field:not(.char-field-name) { align-items: center; }
+.char-field .section-title {
+    font-size: 10px; letter-spacing: 0.6px; color: #8b95ab;
+    margin: 0; padding: 0; border: none; text-transform: none;
+}
+.char-field input[type="text"], .char-field input[type="number"] {
+    padding: 7px 10px; font-size: 13px;
+    border: 1px solid var(--glass-border); border-radius: 8px;
+    background: rgba(255,255,255,0.06); color: #eef2fa;
+    font-variant-numeric: tabular-nums;
+}
+.char-field input:disabled { background: transparent; border-color: transparent; color: #eef2fa; }
+.char-field input:focus { outline: none; border-color: rgba(93,173,226,0.8); background: rgba(0,0,0,0.35); }
+.char-field .hp-inputs { display: flex; align-items: center; gap: 4px; }
+.char-field .hp-inputs input { width: 54px; text-align: center; }
+.char-field .hp-inputs span { color: #8b95ab; }
+#proficiency-bonus, #char-ac { width: 54px; text-align: center; }
+/* WebKit 默认的 spinner 太小，放大并常驻显示 */
+.char-field input[type="number"]::-webkit-inner-spin-button,
+.char-field input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: inner-spin-button;
+    appearance: auto;
+    opacity: 1;
+    width: 18px;
+    height: 26px;
+    margin-left: 4px;
+    cursor: pointer;
+}
+.char-field input[type="number"] { padding-right: 4px; }
+.char-field input[type="number"]:disabled::-webkit-inner-spin-button { display: none; }
+
+/* 角色名放大，它是这张卡的主角 */
+.char-field-name input {
+    font-size: 24px !important;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    padding: 4px 10px !important;
+}
+
+/* AI 一句话总结 */
+#char-ai-summary {
+    display: flex; align-items: flex-start; gap: 8px;
+    margin-bottom: 12px; padding: 9px 11px;
+    border: 1px solid rgba(93, 173, 226, 0.28);
+    border-left: 3px solid rgba(93, 173, 226, 0.75);
+    border-radius: 9px;
+    background: rgba(93, 173, 226, 0.08);
+}
+#char-ai-text {
+    flex: 1; min-width: 0;
+    font-size: 12px; line-height: 1.6; color: #c9d4e6;
+}
+#char-ai-summary.loading #char-ai-text { color: #8b95ab; font-style: italic; }
+#char-ai-summary.error {
+    border-color: rgba(231, 76, 60, 0.35);
+    border-left-color: rgba(231, 76, 60, 0.75);
+    background: rgba(231, 76, 60, 0.08);
+}
+#char-ai-summary.error #char-ai-text { color: #e8a0a0; }
+#char-ai-refresh {
+    flex-shrink: 0; width: 24px; height: 24px; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    border: 1px solid var(--glass-border); border-radius: 7px;
+    background: rgba(255,255,255,0.06); color: #9aa4bb;
+    font-size: 12px; cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+#char-ai-refresh:hover { background: rgba(255,255,255,0.16); color: #fff; }
+#char-ai-refresh:disabled { opacity: 0.4; cursor: not-allowed; }
+#char-ai-summary.loading #char-ai-refresh sl-icon { animation: aiSpin 0.9s linear infinite; }
+@keyframes aiSpin { to { transform: rotate(360deg); } }
+
+/* 六维属性：3 列 × 2 行，label 在上、值在下 */
+.char-section { margin-bottom: 12px; }
+.char-section .section-title {
+    font-size: 11px; font-weight: 600; letter-spacing: 0.5px;
+    color: #9aa4bb; margin: 0 0 6px; padding: 0 0 5px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+}
+.attr-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+/* 扁的属性框：高度由内容撑，不跟着面板宽度长高 */
+.attr-box {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px;
+    padding: 8px 4px; border-radius: 9px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.07);
+}
+.attr-box label { font-size: 12px; color: #9aa4bb; font-weight: 600; }
+.attr-box input {
+    background: transparent; border: 1px solid transparent; border-radius: 6px;
+    color: #eef2fa; font-size: 26px; font-weight: 700;
+    width: 100%; text-align: center; padding: 1px 0;
+    font-variant-numeric: tabular-nums;
+}
+.attr-box input:not(:disabled) { border-color: var(--glass-border); background: rgba(0,0,0,0.3); }
+.attr-box input:focus { outline: none; border-color: rgba(93,173,226,0.8); }
+
+/* 豁免 / 技能并排两栏 */
+/* 豁免与技能上下排开，各自内部分两列：
+   技能 18 项单列会拖出很长一条，和只有 6 行的豁免并排时左右严重不平衡 */
+.char-columns { display: block; }
+.char-column { min-width: 0; }
+#saving-throws, #skills-list {
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+    column-gap: 12px;
+}
+.save-row, .skill-row {
+    display: flex; align-items: center; gap: 7px;
+    padding: 3px 5px; border-radius: 6px; font-size: 12px;
+}
+.save-row:hover, .skill-row:hover { background: rgba(255,255,255,0.05); }
+.save-row input[type="checkbox"], .skill-row input[type="checkbox"] {
+    width: 14px; height: 14px; flex-shrink: 0; cursor: pointer; accent-color: #5dade2;
+}
+.save-row input[type="checkbox"]:disabled, .skill-row input[type="checkbox"]:disabled { cursor: default; }
+/* 数值做成小圆片，一眼能扫 */
+.save-value, .skill-value {
+    flex-shrink: 0; min-width: 26px; text-align: center;
+    padding: 1px 0; border-radius: 5px;
+    background: rgba(255,255,255,0.08);
+    font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.save-name, .skill-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-attr { font-size: 10px; color: #7a8399; flex-shrink: 0; }
+
+/* 专长 */
+.feat-item {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 9px; padding: 8px; margin-bottom: 6px; position: relative;
+}
+.feat-item .feat-name-input, .feat-item .feat-desc-input {
+    width: 100%; border: 1px solid transparent; border-radius: 6px;
+    background: transparent; color: #eef2fa; padding: 3px 5px;
+    font-family: inherit;
+}
+.feat-item .feat-name-input { font-weight: 700; font-size: 13px; padding-right: 26px; }
+.feat-item .feat-desc-input { font-size: 12px; line-height: 1.5; resize: vertical; min-height: 34px; color: #c3cbdc; }
+.feat-item input:not(:disabled), .feat-item textarea:not(:disabled) {
+    border-color: var(--glass-border); background: rgba(0,0,0,0.3);
+}
+.feat-item input:focus, .feat-item textarea:focus { outline: none; border-color: rgba(93,173,226,0.8); }
+.feat-item .remove-feat-btn {
+    position: absolute; top: 6px; right: 6px;
+    width: 20px; height: 20px; padding: 0;
+    border: none; border-radius: 5px;
+    background: rgba(231,76,60,0.75); color: #fff;
+    font-size: 12px; line-height: 1; cursor: pointer;
+}
+.feat-item .remove-feat-btn:hover { background: #e74c3c; }
+.add-feat-btn {
+    width: 100%; padding: 7px; font-size: 12px; font-weight: 600;
+    border: 1px dashed rgba(255,255,255,0.22); border-radius: 9px;
+    background: transparent; color: #9aa4bb; cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+.add-feat-btn:hover:not(:disabled) { background: rgba(255,255,255,0.08); color: #fff; }
+.add-feat-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* 操作按钮回到面板内（原来是 position: fixed，整页视图时代的遗留） */
+.char-actions {
+    display: flex; gap: 8px; justify-content: flex-end;
+    margin-top: 14px; padding-top: 12px;
+    border-top: 1px solid rgba(255,255,255,0.08);
+}
+.char-actions button {
+    padding: 8px 18px; font-size: 12px; font-weight: 600;
+    border: 1px solid var(--glass-border); border-radius: 9px;
+    cursor: pointer; transition: background 0.15s, color 0.15s;
+}
+#char-edit-btn { background: rgba(241,196,15,0.16); color: #f1c40f; border-color: rgba(241,196,15,0.45); }
+#char-edit-btn:hover { background: #f1c40f; color: #23262f; }
+#char-save-btn { background: rgba(46,204,113,0.16); color: #2ecc71; border-color: rgba(46,204,113,0.45); }
+#char-save-btn:hover { background: #2ecc71; color: #10281a; }
+
+/* Toast 通知（通用，DM 和 Player 都可用） */
+#char-toast {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-100px);
+    padding: 12px 24px;
+    background: rgba(46, 204, 113, 0.95);
+    color: white;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    z-index: 9999;
+    opacity: 0;
+    transition: transform 0.3s ease, opacity 0.3s ease;
+    pointer-events: none;
+}
+#char-toast.show {
+    transform: translateX(-50%) translateY(0);
+    opacity: 1;
+}
+#char-toast.error {
+    background: rgba(231, 76, 60, 0.95);
+}

@@ -4,11 +4,11 @@
  * 负责：识别结果的预览卡片（转写原文、标签、表达式）、自动确认倒计时、
  *       确认/取消按钮、错误提示、麦克风按钮与录音采集，
  *       以及聊天框 @ai 打字掷骰的入口（rollFromText，不经过 ASR，后续流程完全一致）。
- * 不负责：骰子结果的渲染——结果仍然走 game.html 现有的
- *         socket.on('dice:result') → addDiceMessage → buildDiceCard，
+ * 不负责：骰子结果的渲染——结果仍然走主界面现有的
+ *         socket.on('dice:result')（chat.js）→ addDiceMessage → buildDiceCard（dice-card.js），
  *         保证语音投和手打投在聊天里长得一样、历史回放也一致。
  *
- * 谁引入：game.html，在主 <script> 之后引入本文件，然后调用 VoiceRoll.init({...})。
+ * 谁引入：game.html 引入本文件，public/game/main.js 调用 VoiceRoll.init({...})。
  * 依赖：init 传进来的 { socket, mountEl, isDM, getMyCharacter, escapeHtml }。
  *       不偷用 game.html 的全局变量——依赖关系要一眼可见。
  *
@@ -37,7 +37,7 @@
     let starting = false;       // getUserMedia 还没回来（这期间松手要能取消）
 
     /**
-     * 初始化。由 game.html 在主脚本之后调用一次。
+     * 初始化。由 public/game/main.js 调用一次。
      *
      * @param {object} opts
      * @param {object} opts.socket          已连接的 socket.io 客户端
@@ -47,7 +47,7 @@
      *        必须是 getter，因为 myCharacter 会在运行中被重新赋值
      * @param {() => boolean} opts.getEnabled 服务端有没有配 ASR key（joinSuccess 的 voiceRollEnabled）；
      *        同样用 getter，因为 init 时 joinSuccess 还没回来
-     * @param {(s: string) => string} opts.escapeHtml 复用 game.html 的转义函数
+     * @param {(s: string) => string} opts.escapeHtml 复用 public/game/core.js 的转义函数
      */
     function init(opts) {
         ctx = opts;

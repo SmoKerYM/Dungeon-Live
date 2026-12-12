@@ -1,0 +1,194 @@
+/* 选色弹窗、笔记双栏与登场人物表、主内容区、DM 提示条。
+ * 从 game.html 原样切出；这几个 css 文件按 game.html 里 <link> 的顺序层叠，别调换顺序。 */
+/* 颜色选择弹窗 */
+#color-modal {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.8);
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+}
+.modal-content {
+    background: #34495e;
+    padding: 30px;
+    border-radius: 15px;
+    text-align: center;
+    max-width: 400px;
+}
+.modal-content h2 { margin-bottom: 20px; }
+.color-options { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.color-option {
+    width: 60px; height: 60px;
+    border-radius: 10px;
+    cursor: pointer;
+    border: 3px solid transparent;
+    transition: transform 0.2s, border-color 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: bold;
+    text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+}
+.color-option:hover { transform: scale(1.1); border-color: white; }
+.color-option.taken { opacity: 0.4; cursor: not-allowed; pointer-events: none; }
+
+/* Tab 栏 */
+#exit-btn {
+    padding: 7px 16px; font-size: 13px; font-weight: 600;
+    color: #e8a0a0; background: rgba(231, 76, 60, 0.18);
+    border: 1px solid rgba(231, 76, 60, 0.5); border-radius: 10px;
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    cursor: pointer; transition: all 0.2s;
+}
+#exit-btn:hover { background: #e74c3c; color: white; border-color: #e74c3c; }
+
+/* 笔记视图。左右两栏同高：都撑满窗口内容区，各自在内部滚动
+   （min-height: 0 少一个，flex 子项就会被内容顶高，右栏的人物表
+   会一路长出左栏底部，整个面板跟着一起滚） */
+#notes-view { display: flex; gap: 16px; height: 100%; min-height: 0; }
+#notes-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    /* 窗口可以被拖窄，但共享笔记再窄就变成一列单字了 */
+    min-width: 180px;
+}
+#notes-right {
+    /* 允许收缩到 220px：固定 360px 的话，窗口一拖窄全压在左栏头上 */
+    flex: 0 1 360px;
+    min-width: 220px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+/* 表格在这里滚，「+ 添加人物」留在栏底不跟着滚走 */
+#char-notes-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+#notes-textarea {
+    width: 100%;
+    height: 100%;
+    background: rgba(255, 255, 255, 0.05);
+    border: 2px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    color: white;
+    font-family: 'Segoe UI', sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    padding: 20px;
+    resize: none;
+    outline: none;
+}
+#notes-textarea:focus {
+    border-color: #3498db;
+}
+#notes-textarea::placeholder {
+    color: #666;
+}
+
+/* 人物记录表格 */
+#char-notes-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+#char-notes-table th {
+    /* 表格自己滚，表头钉在顶上。这里不能用半透明的蓝（原本是
+       rgba(52,152,219,0.3) 叠在面板玻璃上）——钉住之后行会从底下透出来，
+       所以换成同色但不透的版本：蓝 0.3 叠在 --glass-bg 上的实际观感色 */
+    background: rgba(31, 62, 88, 0.97);
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 8px;
+    text-align: left;
+    font-size: 13px;
+    color: #aaa;
+}
+#char-notes-table th:first-child { width: 80px; }
+#char-notes-table th:last-child { width: 30px; }
+#char-notes-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    vertical-align: top;
+}
+#char-notes-table input,
+#char-notes-table textarea {
+    background: transparent;
+    border: none;
+    color: white;
+    width: 100%;
+    outline: none;
+    font-size: 13px;
+    font-family: 'Segoe UI', sans-serif;
+}
+#char-notes-table textarea {
+    resize: vertical;
+    min-height: 24px;
+    line-height: 1.4;
+    overflow: hidden;
+}
+#char-notes-table input::placeholder,
+#char-notes-table textarea::placeholder {
+    color: #555;
+}
+.char-notes-remove-btn {
+    background: none;
+    border: none;
+    color: #e74c3c;
+    cursor: pointer;
+    font-size: 16px;
+    padding: 2px 6px;
+    opacity: 0.6;
+}
+.char-notes-remove-btn:hover {
+    opacity: 1;
+}
+.char-notes-add-btn {
+    margin-top: 8px;
+    padding: 6px 12px;
+    background: rgba(46, 204, 113, 0.2);
+    border: 1px solid rgba(46, 204, 113, 0.4);
+    border-radius: 6px;
+    color: #2ecc71;
+    cursor: pointer;
+    font-size: 13px;
+}
+.char-notes-add-btn:hover {
+    background: rgba(46, 204, 113, 0.3);
+}
+
+/* 主内容区域 */
+#main-content {
+    flex-grow: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+/* DM Toast 通知 */
+#dm-toast {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-100px);
+    padding: 12px 24px;
+    background: rgba(46, 204, 113, 0.95);
+    color: white;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 500;
+    z-index: 9999;
+    opacity: 0;
+    transition: transform 0.3s ease, opacity 0.3s ease;
+    pointer-events: none;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+#dm-toast.show {
+    transform: translateX(-50%) translateY(0);
+    opacity: 1;
+}
+#dm-toast.error {
+    background: rgba(231, 76, 60, 0.95);
+}

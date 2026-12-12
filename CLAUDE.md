@@ -53,13 +53,24 @@ coc_app/
 │   └── dice-card.js           # DiceCardShared：DICE_REACTIONS、明细行排版 formatBreakdown（命中投 + 伤害行）
 ├── public/
 │   ├── index.html         # Login page (~229 lines)
-│   ├── game.html          # Main game UI (inline CSS+JS, Konva VTT model)
+│   ├── game.html          # 主界面：只剩 HTML 骨架 + <link>/<script> 清单（约 420 行）
+│   ├── game/              # 主界面的 CSS 与 JS（普通 <script>，共享全局作用域；加载顺序见 game.html 底部）
+│   │   ├── shell.css · panels.css · world.css · chat.css · notes.css · character.css   # 按原顺序切段，层叠顺序不能调换
+│   │   ├── core.js            # 必须第一个：userData / socket / 重连 / escapeHtml、escapeAttr
+│   │   ├── panels.js          # 浮动窗口：悬浮展开、固定、拖拽、拉边缩放、贴边锚点；底栏战斗按钮
+│   │   ├── session.js         # 权限、玩家卡片、选色、身份标识、退出、joinSuccess 等会话事件
+│   │   ├── toolbar.js         # DM 工具条与色板、放棋子 / NPC 的按钮、DM 提示条
+│   │   ├── notes.js           # 共享笔记 + 登场人物（承重墙接线）
+│   │   ├── character.js       # 角色卡面板、专长、AI 总结、右上角血条 HUD；加载时 initCharacterUI()
+│   │   ├── chat.js            # 聊天渲染、@ 建议、私聊、输入历史、手动掷骰、聊天事件
+│   │   ├── dice-card.js       # buildDiceCard + reaction（悬停 / 长按）
+│   │   ├── damage-card.js / .css  # 伤害骰那一行：window.DamageCard.html(damage, escapeHtml, { missed })
+│   │   ├── world/             # Konva 世界：stage（图层 / 状态 / 缩放 / 网格）· tokens · drawing（画笔 / 橡皮 / 迷雾 / 撤销）· maps · sync（服务端广播）
+│   │   └── main.js            # 必须最后：startApp()，再 VoiceRoll / Combat / Recap.init(...)
 │   └── voice-roll/        # 语音掷骰（前端）：预览卡片与麦克风按钮
 │       ├── voice-roll.js      # VoiceRoll.init({socket, mountEl, isDM, getMyCharacter, getEnabled, escapeHtml})
 │       ├── pcm-worklet.js     # AudioWorklet：48kHz Float32 → 16kHz PCM16 单声道
-│       ├── voice-roll.css
-│       ├── damage-card.js     # 伤害骰在骰子卡片里那一行：window.DamageCard.html(damage, escapeHtml)
-│       └── damage-card.css
+│       └── voice-roll.css
 │   └── recap/             # 前情提要（前端）：Recap.init({socket, mountEl, isDM})，渲染 #panel-recap 的内容
 │       ├── recap.js           # 录音复用 /voice-roll/pcm-worklet.js
 │       └── recap.css
@@ -91,7 +102,7 @@ coc_app/
 - Role-based: DM vs Player, DM password is `12138`
 - **Konva VTT model**: map canvas is a shared Konva.Stage world; all objects (maps, tokens, NPCs, drawings) use grid coordinates (`gridX/gridY`, 1 grid = 50px at zoom=1)
 - **服务端按功能分模块**：每个功能是 `lib/<功能>/index.js`，导出 `createX(依赖)`，返回 `{ register(socket, { getPlayer }), ...对外的查询函数 }`。`server.js` 启动时把每个模块创建一次、每个新连接调一遍 `register`。状态归各模块自己（内存里），落盘统一走 `lib/store.js`。模块之间要的东西（取身份、取角色卡、往聊天历史里写、joinSuccess 拼状态）一律由 `server.js` 以函数注入，**模块绝不 `require('../../server')`**，也不互相 require。新加功能照这个样子写
-- All CSS and JS are inline in HTML files — **有意的例外**：较大的功能各自独立成文件——语音掷骰 `public/voice-roll/`、前情提要 `public/recap/`、战斗轮 `public/combat/`（`game.html` 已 6000+ 行），由 `game.html` 用 `<link>` / `<script src>` 引入，依赖通过 `VoiceRoll.init(...)` / `Recap.init(...)` / `Combat.init(...)` 显式传入
+- **前端没有构建步骤**：`game.html` 只是 HTML 骨架，样式和脚本在 `public/game/`，用 `<link>` / 普通 `<script src>` 引入（**不是 ES module**）。普通脚本之间顶层的 `const` / `let` / `function` 共享同一个全局作用域，所以各文件直接互相调用、HTML 里的 `onclick="..."` 照常可用。代价是**加载顺序有讲究**：`core.js` 第一个、`main.js` 最后（它调 `startApp()`）；加载那一刻就执行的语句（`initCharacterUI()`、`addEventListener(…, 某函数)` 这类）只能用到更早加载的文件里的东西——新加这类语句时注意放在哪个文件。CSS 是按原顺序切的几段，`<link>` 顺序就是层叠顺序，别调换。较大的独立功能（语音掷骰 `public/voice-roll/`、前情提要 `public/recap/`、战斗轮 `public/combat/`）自己是 IIFE，加载时只定义 `window.X`，依赖由 `main.js` 通过 `VoiceRoll.init(...)` / `Recap.init(...)` / `Combat.init(...)` 显式传入
 - **Fullscreen-map shell**: there is no sidebar or tab bar. The Konva map fills the viewport (`#viewport` is `position: fixed; inset: 0`) and every other surface is a frosted `.float-panel` summoned from a liquid wall button (`.rail-btn` in `#left-rail` / `#right-rail`, plus `#chat-rail-btn` in `#bottom-bar`). Hovering a wall button for `OPEN_DELAY` (350ms) opens its panel transiently — a passing cursor triggers nothing. Leaving closes it after `HIDE_DELAY` (300ms) — enough to cross the gap from button into the panel, which keeps it open. There is no pin button: a panel becomes **pinned** when the user clicks its wall button, interacts with anything inside it (`mousedown` / `focusin`), or drags it; it is **unpinned** by the panel's ✕ or by clicking the same wall button again. A transiently-opened panel is placed by `findFreeSpot()` so it avoids already-pinned panels; a pinned panel always returns to its exact saved coordinates
 - **Independent viewport**: every client controls their own zoom/pan on the Konva stage; transforms are not broadcast
 - **World authority**: server holds canonical `world` object; all mutations go through socket events with DM guard; undo/redo stack maintained server-side (20 entries, memory only)
@@ -210,7 +221,7 @@ npm test        # 语音掷骰用例 + socket 事件配对 + 冒烟测试（冒�
 ```
 
 ## Important Notes
-- HTML **and every standalone `.js` / `.css`** (under `public/` and `/shared`) are served with `Cache-Control: no-cache` (see `staticOptions` in `server.js`): nearly every CSS and JS byte is inline in the HTML, so a cached HTML freezes the entire frontend on an old build — and a cached `voice-roll.js` freezes that module the same way. `no-cache` only forces ETag revalidation — unchanged content still returns 304
+- HTML **and every standalone `.js` / `.css`** (under `public/` and `/shared`) are served with `Cache-Control: no-cache` (see `staticOptions` in `server.js`): there is no build step and no content hashes in file names, so any cached file freezes that part of the frontend on an old build until a hard refresh. `no-cache` only forces ETag revalidation — unchanged content still returns 304
 - **护甲（AC）**在角色卡顶栏的「血量」和「熟练加值」之间，编辑方式跟熟练加值一样（编辑模式下的 number 输入框）。默认 `DEFAULT_AC = 12`，`characters.json` 里的老卡没有 `ac` 字段，读卡时按默认值显示、保存时补上。它**没有**进 `characterFingerprint()`：AI 总结讲的是「这个人擅长什么」，护甲不改变那个结论，算进去只会让所有卡的缓存白白失效
 - **iPad 的双指捏合**被接管成地图缩放（`initStagePinchZoom`）。Safari 默认把捏合当成缩放整个页面（放大顶飞布局、缩小退到标签页总览），要三道一起上才拦得住：`<meta name="viewport">` 的 `user-scalable=no, maximum-scale=1`、`#viewport { touch-action: none }`、以及全局 `preventDefault` 掉 Safari 专有的 `gesturestart/gesturechange/gestureend`。少任何一道都还会漏。接管后双指同时支持缩放和平移（按两指中点换算，和滚轮缩放共用 `MIN_ZOOM/MAX_ZOOM` 夹紧）；第二根手指落下时要 `konvaStage.stopDrag()`，否则 Konva 会继续跟着第一根手指甩画布
 - **AI character summary**: `character:summarize` calls DeepSeek server-side (`lib/characters/summary.js` → `lib/deepseek.js`; `DEEPSEEK_API_KEY` env var — never exposed to the client) and caches the result in the character's `aiSummary`. The cache key is `characterFingerprint()`, a hash of the fields that actually change the conclusion (attributes / proficiency / saves / skills / feats) — editing HP does not trigger regeneration. Model is `deepseek-flash` with `thinking: { type: 'disabled' }`; the reasoning variant costs 3-4x for no benefit on this task
@@ -229,7 +240,7 @@ npm test        # 语音掷骰用例 + socket 事件配对 + 冒烟测试（冒�
 - **符具的「对抗超自然生物」是预览卡片上的勾选框**（2d6 → 4d6）。口述里提到鬼怪 / 恶魔 / 影魔 / 超自然（`vocab.js` 的 `SUPERNATURAL_WORDS_CN`）时服务端在 `voice:intent` 的 `damage.supernaturalGuess` 里**预勾**，玩家仍可取消——真正投哪种只看确认时勾没勾。有这个勾选框时**强制关掉自动确认**，否则 1.5 秒倒计时投出去了玩家还没来得及勾
 - 大成功（采用的那颗 d20 = 20）**骰子数翻倍**（2d8 → 4d8），调整值不翻倍；大失败（= 1，必定未命中）**不投伤害**，卡片写「大失败·未命中」。两者都按 `kept` 判断，和卡片上的大成功/大失败标记同一个依据
 - 单独要一个伤害骰仍然不支持：文本里有「伤害 / damage」**且没有攻击触发词**时回 `voice:error`「伤害骰会跟着命中投一起投，不用单独投」。有触发词的（「攻击检定，顺便算伤害」）照常走命中投——判定顺序因此从「伤害优先于攻击」改成了「先看有没有攻击触发词」
-- 伤害那一行的渲染在 `public/voice-roll/damage-card.js`（`window.DamageCard.html`），`game.html` 的 `buildDiceCard` 里只有一行钩子；样式在 `damage-card.css`。明细行的排版和命中投那行是同一个函数（`shared/dice-card.js`）
+- 伤害那一行的渲染在 `public/game/damage-card.js`（`window.DamageCard.html`），`public/game/dice-card.js` 的 `buildDiceCard` 里只有一行钩子；样式在 `damage-card.css`。明细行的排版和命中投那行是同一个函数（`shared/dice-card.js`）
 - 意图识别是**规则优先、DeepSeek 兜底**：`parseRollIntent()` 覆盖绝大多数说法（0ms、0 成本、不会幻觉），判不出来才调 LLM。**LLM 只输出意图枚举，不掷骰、不算数、不碰角色卡数值**——它的随机数不可信、算术偶尔出错。LLM 返回的 JSON 一律过 `validateIntent()` 严格校验，任何一项不合法都按「没听懂」处理
 - 规则层只认明确的攻击触发词（命中投 / 攻击检定 / attack roll / to hit…）；只描述动作的（「我砍他一刀」「偷袭」）交给 LLM。「偷袭」判成命中投而不是隐匿，「擒抱」判成运动而不是命中投——这些歧义写在 system prompt 里
 - 「豁免」是**硬规则**：转写文本里出现「豁免」就走豁免路径，不交给 LLM；说了豁免却没说是哪一项 → 直接报错「没听清是哪项豁免」，不猜也不调 LLM。规则表里**只放无歧义的别名**（「撒谎」这种——自己说谎是欺瞒、看别人说谎是洞悉——必须留给 LLM）

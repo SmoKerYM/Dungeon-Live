@@ -1,0 +1,237 @@
+/* 画布与地图控件（四角按钮、缩放手柄）、地图资产库、NPC 卡片、骰子面板、DM 工具条与弹出色板。
+ * 从 game.html 原样切出；这几个 css 文件按 game.html 里 <link> 的顺序层叠，别调换顺序。 */
+/* 画布与地图 */
+/* touch-action: none —— 地图区域的触摸一律自己处理，不交给浏览器去滚动/缩放页面 */
+#viewport { position: fixed; inset: 0; display: flex; background: #1a1a1a; overflow: hidden; z-index: 1; touch-action: none; }
+
+/* Konva 网格世界容器 */
+#world-container {
+    display: block;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    background: #1a1a1a;
+    overflow: hidden;
+}
+#konva-stage { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+/* 网格改为 Konva 原生绘制（gridLayer），与地图共享同一变换，杜绝缩放错位 */
+/* 已放置地图的 DM 控件浮层 */
+#placed-map-overlays {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none;
+    overflow: hidden;
+}
+.placed-map-lock, .placed-map-delete, .placed-map-bind {
+    position: absolute;
+    width: 30px; height: 30px;
+    border-radius: 9px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    color: rgba(215, 222, 238, 0.92);
+    cursor: pointer;
+    font-size: 15px;
+    line-height: 1;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+    pointer-events: auto;
+    user-select: none;
+    padding: 0;
+    transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.12s;
+}
+.placed-map-lock:hover, .placed-map-delete:hover, .placed-map-bind:hover {
+    background: rgba(38, 42, 58, 0.88);
+    color: #fff;
+    transform: translateY(-1px);
+}
+.placed-map-lock:active, .placed-map-delete:active, .placed-map-bind:active { transform: scale(0.92); }
+/* 状态用描边和图标颜色表达，不再整块涂成实色 */
+.placed-map-lock.locked { color: #f1c40f; border-color: rgba(241, 196, 15, 0.6); }
+.placed-map-bind { color: #5dade2; border-color: rgba(93, 173, 226, 0.5); }
+.placed-map-bind.unbound { color: #7f8c8d; border-color: var(--glass-border); }
+.placed-map-delete:hover { background: rgba(231, 76, 60, 0.92); border-color: transparent; }
+
+/* 缩放手柄（右下角）+ 实时格数标签 */
+.placed-map-resize {
+    position: absolute;
+    width: 16px; height: 16px;
+    border-radius: 5px;
+    background: rgba(240, 245, 255, 0.95);
+    border: 2px solid rgba(22, 24, 32, 0.85);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+    cursor: nwse-resize;
+    pointer-events: auto;
+    transition: transform 0.12s, background 0.15s;
+}
+.placed-map-resize:hover { background: #fff; transform: scale(1.18); }
+.placed-map-size-label {
+    position: absolute;
+    padding: 3px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--glass-border);
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    color: #eef2fa;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+}
+/* 添加地图按钮（新世界） */
+#add-world-map-btn { background: #16a085; }
+#add-world-map-btn:hover { background: #1abc9c; }
+
+/* 权限分区默认隐藏 */
+.player-only { display: none; }
+
+/* 地图资产库缩略图列表 */
+#world-asset-library, #player-asset-library { margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-height: 200px; overflow-y: auto; }
+.asset-thumb-item { position: relative; border-radius: 6px; overflow: hidden; cursor: pointer; border: 2px solid transparent; transition: border-color 0.2s; }
+.asset-thumb-item:hover { border-color: #16a085; }
+.asset-thumb-item img { width: 100%; height: 60px; object-fit: cover; display: block; pointer-events: none; }
+.asset-thumb-remove { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 4px; border: none; background: rgba(192, 57, 43, 0.88); color: white; font-size: 14px; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center; pointer-events: auto; padding: 0; }
+.asset-thumb-remove:hover { background: rgba(231, 76, 60, 1); }
+
+
+/* NPC 卡片 */
+.npc-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: #34495e;
+    padding: 8px 12px;
+    border-radius: 8px;
+    width: 100%;
+}
+.npc-card .player-name {
+    font-weight: bold;
+    margin-bottom: 6px;
+}
+.npc-color-selector {
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+}
+.npc-color {
+    width: 28px; height: 28px;
+    border-radius: 4px;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: transform 0.2s, box-shadow 0.2s;
+}
+.npc-color:hover {
+    transform: scale(1.2);
+    box-shadow: 0 0 8px rgba(255,255,255,0.5);
+}
+.npc-color:active {
+    transform: scale(0.95);
+}
+/* 自定义颜色输入（调色盘按钮） */
+input.npc-color {
+    padding: 0;
+    cursor: pointer;
+    -webkit-appearance: none;
+    overflow: hidden;
+    width: 28px; height: 28px;
+    border-radius: 4px;
+    border: 2px solid transparent;
+}
+input.npc-color::-webkit-color-swatch-wrapper { padding: 0; }
+input.npc-color::-webkit-color-swatch { border: none; border-radius: 2px; }
+
+/* 骰子改为浮动窗口内的两列网格 */
+#dice-column { display: grid; grid-template-columns: repeat(2, 50px); gap: 6px; justify-content: center; }
+.dice { width: 50px; height: 50px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 6px rgba(0,0,0,0.3); transition: transform 0.1s; }
+.dice:hover { transform: scale(1.05); }
+.dice:active { transform: scale(0.95); }
+.dice-label { font-size: 9px; opacity: 0.8; }
+.dice-val { font-size: 16px; font-weight: bold; }
+.dice-big { width: 50px; height: 50px; border: 1px solid rgba(255,255,255,0.3); }
+/* DM 工具条（底部横排） */
+#dm-toolbar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    box-shadow: 0 6px 22px rgba(0,0,0,0.45);
+    pointer-events: auto;
+}
+#dm-toolbar sl-icon-button::part(base) {
+    width: 40px; height: 40px;
+    border-radius: 8px;
+    border: 2px solid transparent;
+    background: rgba(10, 10, 18, 0.72);
+    color: rgba(210, 215, 230, 0.9);
+    backdrop-filter: blur(6px);
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+    font-size: 18px;
+}
+#dm-toolbar sl-icon-button::part(base):hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: white;
+    border-color: rgba(255, 255, 255, 0.2);
+}
+#dm-toolbar sl-icon-button.active::part(base) {
+    border-color: #f1c40f;
+    background: rgba(241, 196, 15, 0.18);
+    color: #f1c40f;
+}
+#dm-toolbar sl-divider {
+    --color: rgba(255, 255, 255, 0.18);
+    --spacing: 3px;
+    height: 28px;
+}
+/* 工具条弹出面板（颜色选择器 / 批量清除按钮） */
+#dm-toolbar-popout {
+    position: fixed;
+    z-index: 45;
+    display: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 8px;
+    background: rgba(0, 0, 0, 0.78);
+    border-radius: 7px;
+    backdrop-filter: blur(4px);
+    z-index: 31;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    white-space: nowrap;
+}
+.toolbar-color-swatch {
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: transform 0.15s, border-color 0.15s;
+    flex-shrink: 0;
+}
+.toolbar-color-swatch:hover { transform: scale(1.15); }
+.toolbar-color-swatch.selected { border-color: #f1c40f; transform: scale(1.1); }
+input.toolbar-color-custom {
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    cursor: pointer;
+    border: 2px solid transparent;
+    padding: 0;
+    -webkit-appearance: none;
+    appearance: none;
+    overflow: hidden;
+    transition: transform 0.15s, border-color 0.15s;
+    flex-shrink: 0;
+}
+input.toolbar-color-custom:hover { transform: scale(1.15); }
+input.toolbar-color-custom.selected { border-color: #f1c40f; transform: scale(1.1); }
+input.toolbar-color-custom::-webkit-color-swatch-wrapper { padding: 0; }
+input.toolbar-color-custom::-webkit-color-swatch { border: none; border-radius: 50%; }
+#dm-toolbar-popout sl-button::part(base) {
+    font-size: 11px;
+    white-space: nowrap;
+    font-weight: bold;
+}

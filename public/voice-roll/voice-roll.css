@@ -2,7 +2,7 @@
  * 语音掷骰前端样式：预览卡片、麦克风按钮、录音状态。
  *
  * 负责：public/voice-roll/voice-roll.js 渲染出来的那些元素的样式。
- * 不负责：聊天里的骰子卡片（.dice-card，样式在 game.html 里，语音投和手打投长得一样）。
+ * 不负责：聊天里的骰子卡片（.dice-card，样式在 public/game/chat.css 里，语音投和手打投长得一样）。
  *
  * 谁引入：game.html 的 <head> 里 <link rel="stylesheet" href="/voice-roll/voice-roll.css">。
  * 依赖：无。配色沿用 game.html 的深色毛玻璃风格。

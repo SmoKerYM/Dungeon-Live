@@ -1,0 +1,82 @@
+/* 浮动窗口（磨砂、缩放把手、固定状态）、DM 信息与血量显示。
+ * 从 game.html 原样切出；这几个 css 文件按 game.html 里 <link> 的顺序层叠，别调换顺序。 */
+/* ===== 浮动窗口 ===== */
+.float-panel {
+    position: fixed; z-index: 50; display: none;
+    flex-direction: column;
+    min-width: 220px; max-width: 92vw; max-height: 82vh;
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border); border-radius: 16px;
+    box-shadow: 0 18px 50px rgba(0,0,0,0.6);
+    overflow: hidden;
+}
+.float-panel.show { display: flex; }
+/* 四条边的缩放把手：只有可缩放的窗口才会被 JS 插入这些元素。
+   条带压在圆角边框上，6px 宽度够点中又不至于挡住内容 */
+.float-panel-resizer { position: absolute; z-index: 3; }
+.float-panel-resizer.n { top: 0; left: 8px; right: 8px; height: 6px; cursor: ns-resize; }
+.float-panel-resizer.s { bottom: 0; left: 8px; right: 8px; height: 6px; cursor: ns-resize; }
+.float-panel-resizer.w { left: 0; top: 8px; bottom: 8px; width: 6px; cursor: ew-resize; }
+.float-panel-resizer.e { right: 0; top: 8px; bottom: 8px; width: 6px; cursor: ew-resize; }
+/* 缩放过程中禁掉选中，免得拖出一片高亮文本 */
+body.panel-resizing { user-select: none; -webkit-user-select: none; }
+.float-panel-header {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 12px; cursor: grab;
+    border-bottom: 1px solid rgba(255,255,255,0.09);
+    background: rgba(255,255,255,0.04);
+    flex-shrink: 0;
+}
+.float-panel-header:active { cursor: grabbing; }
+.float-panel-title { font-size: 13px; font-weight: 700; letter-spacing: 0.4px; flex: 1; }
+.float-panel-btn {
+    background: transparent; border: none; color: #9aa4bb;
+    font-size: 14px; line-height: 1; cursor: pointer;
+    padding: 4px 6px; border-radius: 6px;
+}
+.float-panel-btn:hover { background: rgba(255,255,255,0.14); color: #fff; }
+/* 固定状态只由呼出按钮的黄色描边表示，窗口本身保持中性 */
+.float-panel-body { padding: 12px; overflow-y: auto; flex: 1; min-height: 0; }
+
+/* DM 信息显示 */
+#dm-info {
+    background: linear-gradient(135deg, #e74c3c, #c0392b);
+    padding: 12px 15px;
+    border-radius: 8px;
+    margin-bottom: 15px;
+    text-align: center;
+    font-weight: bold;
+    box-shadow: 0 2px 10px rgba(231, 76, 60, 0.3);
+}
+#dm-info .label { font-size: 12px; opacity: 0.8; }
+#dm-info .name { font-size: 18px; margin-top: 5px; }
+
+.section-title { font-size: 14px; color: #bdc3c7; margin: 15px 0 8px; border-bottom: 1px solid #555; padding-bottom: 5px; }
+
+.player-row { width: 100%; margin-bottom: 8px; display: flex; flex-direction: column; }
+.player-btn {
+    width: 100%; padding: 12px 10px; border: none; cursor: pointer; color: white;
+    font-weight: bold; border-radius: 6px; text-align: left;
+    display: flex; justify-content: space-between; align-items: center;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+.player-btn.disabled { opacity: 0.6; cursor: not-allowed; }
+.player-name { font-size: 14px; }
+
+/* 血量显示样式优化 */
+.hp-display {
+    background: rgba(0, 0, 0, 0.5);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 13px;
+    color: #ffffff;
+    text-shadow: 1px 1px 1px #000;
+    border: 1px solid rgba(255,255,255,0.2);
+    transition: color 0.3s ease;
+}
+.hp-warning { color: #f1c40f !important; }
+.hp-danger { color: #ff4757 !important; font-weight: 900; }
+
+.action-btn { margin-top: 8px; padding: 10px; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; width: 100%; }
+.action-btn.disabled { opacity: 0.5; cursor: not-allowed; }

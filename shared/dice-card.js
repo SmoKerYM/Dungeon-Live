@@ -1,8 +1,8 @@
 /**
  * 骰子卡片上前后端都要用的东西——唯一的一份。
  *
- * 谁用：服务端 lib/voice-roll/dice.js（formatModifierBreakdown）、server.js（校验 dice:react 的表情）用 require；
- *       前端 game.html 的 buildDiceCard / reaction、public/voice-roll/damage-card.js 用
+ * 谁用：服务端 lib/voice-roll/dice.js（formatModifierBreakdown）、lib/chat（校验 dice:react 的表情）用 require；
+ *       前端 public/game/dice-card.js（骰子卡片与 reaction）、public/game/damage-card.js 用
  *       <script src="/shared/dice-card.js">，拿全局的 DiceCardShared。
  * 写法约束：浏览器和 Node 都要能直接加载，所以不 require、不碰 window / DOM。
  */

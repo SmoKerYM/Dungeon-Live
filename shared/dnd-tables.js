@@ -1,8 +1,8 @@
 /**
  * 属性 / 技能的中文名和对应关系——前后端共用的唯一一份。
  *
- * 谁用：服务端 lib/voice-roll/vocab.js（语音掷骰）、server.js（角色卡 AI 总结的 prompt）用 require；
- *       前端 game.html 用 <script src="/shared/dnd-tables.js">，拿全局的 DndTables（角色卡的豁免 / 技能列表）。
+ * 谁用：服务端 lib/voice-roll/vocab.js（语音掷骰）、lib/characters/summary.js（角色卡 AI 总结的 prompt）用 require；
+ *       前端 public/game/character.js 用 <script src="/shared/dnd-tables.js">，拿全局的 DndTables（角色卡的豁免 / 技能列表）。
  * 写法约束：浏览器和 Node 都要能直接加载，所以只能是纯数据，不 require、不碰 window / DOM。
  */
 const DndTables = {

@@ -2,7 +2,7 @@
  * 「前情提要」面板样式。
  *
  * 负责：public/recap/recap.js 渲染进 #panel-recap 的全部元素，以及面板的默认尺寸。
- * 不负责：浮动窗口外壳（.float-panel，样式在 game.html）。
+ * 不负责：浮动窗口外壳（.float-panel，样式在 public/game/panels.css）。
  *
  * 谁引入：game.html 的 <head> 里 <link rel="stylesheet" href="/recap/recap.css">。
  * 依赖：无。配色沿用 game.html 的深色毛玻璃风格（笔记面板的输入框、登场人物表）。
