@@ -2,7 +2,7 @@
  * 冒烟测试（重构安全网之二）：把最容易被重构静默弄坏的几条多人往返各走一遍。
  *
  * 起一个独立的服务端（临时目录里的空数据、端口 3100、清空 AI key），用本机的 Google Chrome
- * 开 DM 和玩家两个页面。不碰 ./data，不调任何 AI 接口，跑完把临时目录删掉。
+ * 开 DM 和玩家两个页面（私聊那步再开一个玩家乙，测完让他退出）。不碰 ./data，不调任何 AI 接口，跑完把临时目录删掉。
  *
  *   node scripts/smoke.js
  *
@@ -19,6 +19,7 @@ const PORT = 3100;
 const BASE = `http://localhost:${PORT}`;
 const DM = '冒烟DM';
 const PLAYER = '冒烟玩家';
+const PLAYER2 = '冒烟玩家乙';   // 第三个人：测私聊对旁人不可见、测退出
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'coc-smoke-'));
 const serverLog = [];
@@ -26,6 +27,7 @@ let server = null;
 let browser = null;
 let dm = null;   // DM 的页面
 let pl = null;   // 玩家的页面
+let p2 = null;   // 玩家乙的页面（私聊那一步才开）
 
 async function startServer() {
   const env = { ...process.env, PORT: String(PORT), DEEPSEEK_API_KEY: '', ASR_API_KEY: '' };
@@ -161,6 +163,19 @@ const playerMap = () => pl.evaluate(() => placedMapsData[0] && { ...placedMapsDa
 const playerToken = () => pl.evaluate(() => ({ ...worldTokensData.find(t => t.color === 'orange') }));
 const playerRect = () => pl.evaluate(() => worldRectsData[0] && { ...worldRectsData[0] });
 const readUiPrefs = () => JSON.parse(readData('ui_prefs.json') || '{}');
+const readCards = () => JSON.parse(readData('characters.json') || '{}');
+const readWorld = () => JSON.parse(readData('world.json') || '{}');
+const chatText = page => page.evaluate(() => document.getElementById('chat-panel-messages').textContent);
+
+/** 页面坐标这一点上，Konva 最上层的图形是不是 expr（页面里求值的表达式）那个节点或它的子图形 */
+function konvaTopIs(page, pt, expr) {
+  return page.evaluate(([{ x, y }, expr]) => {
+    const r = konvaStage.container().getBoundingClientRect();
+    const hit = konvaStage.getIntersection({ x: x - r.left, y: y - r.top });
+    const want = (0, eval)(expr);   // 间接 eval：在全局作用域求值，拿得到页面脚本的顶层 const
+    return !!hit && !!want && (hit === want || hit.getParent() === want);
+  }, [pt, expr]);
+}
 
 async function main() {
   await startServer();
@@ -463,8 +478,162 @@ async function main() {
       await dm.waitForFunction(() => placedMapsData.length === 1 && placedMapNodes.size === 1);
     }],
 
-    ['两个页面都没有未捕获的 JS 异常', async () => {
-      const errs = [...dm.errors.map(e => `DM: ${e}`), ...pl.errors.map(e => `玩家: ${e}`)];
+    // ---------- 私聊、登场人物表 ----------
+    ['私聊：玩家悄悄话给玩家乙，乙看得到，DM 看不到（刷新后重放历史也一样）', async () => {
+      p2 = await openAs(PLAYER2, 'Player');
+      await p2.click('#color-modal .color-option:has-text("黄")');
+      await pl.waitForFunction(n => rosterData.some(p => p.name === n), PLAYER2);
+      const secret = `悄悄话 ${Date.now()}`;
+      await sendChat(pl, `@${PLAYER2} ${secret}`);
+      // 同一个连接的消息按顺序送达：DM 收到后面这句公开的时，悄悄话要是被广播了也早到了
+      await sendChat(pl, '冒烟公开消息');
+      await p2.waitForFunction(t => document.getElementById('chat-panel-messages').textContent.includes(t), secret);
+      assert((await p2.locator('.panel-private-tag').last().innerText()).includes('私聊给我'), '乙那边没有「私聊给我」标记');
+      await dm.waitForFunction(() => document.getElementById('chat-panel-messages').textContent.includes('冒烟公开消息'));
+      assert(!(await chatText(dm)).includes(secret), 'DM 看到了玩家之间的悄悄话');
+      await waitFor(() => JSON.parse(readData('chat_history.json') || '[]').some(e => e.message?.includes(secret) && e.to === PLAYER2),
+        'chat_history.json 写入带 to 的私聊');
+      // 刷新 = 重新 join，聊天历史按人过滤后重放
+      await dm.reload();
+      await dm.waitForFunction(() => hasJoined === true);
+      await dm.waitForFunction(() => document.getElementById('chat-panel-messages').textContent.includes('冒烟公开消息'));
+      assert(!(await chatText(dm)).includes(secret), 'DM 刷新后，重放的历史里有玩家之间的悄悄话');
+      await p2.reload();
+      await p2.waitForFunction(() => hasJoined === true);
+      await p2.waitForFunction(t => document.getElementById('chat-panel-messages').textContent.includes(t), secret);
+    }],
+    ['登场人物表：玩家加一行 → DM 收到 → 落盘；DM 删掉 → 玩家那边也没了', async () => {
+      await pl.click('[data-panel="panel-notes"]');
+      await pl.click('#panel-notes .char-notes-add-btn');
+      const row = pl.locator('#char-notes-body tr').last();
+      await row.locator('input').fill('冒烟酒保');
+      await row.locator('textarea').fill('知道地下室的钥匙在哪');
+      await dm.waitForFunction(() => [...document.querySelectorAll('#char-notes-body tr')].some(tr =>
+        tr.querySelector('input').value === '冒烟酒保' && tr.querySelector('textarea').value === '知道地下室的钥匙在哪'));
+      await waitFor(() => readData('characters_notes.json').includes('知道地下室的钥匙在哪'), 'characters_notes.json 写入');
+      await dm.click('[data-panel="panel-notes"]');
+      await dm.locator('#char-notes-body tr').filter({ has: dm.locator('input[value="冒烟酒保"]') })
+        .locator('.char-notes-remove-btn').click();
+      await pl.waitForFunction(() => document.querySelectorAll('#char-notes-body tr').length === 0);
+      await waitFor(() => readData('characters_notes.json') === '[]', 'characters_notes.json 删空');
+      await closeAllPanels(dm);
+      await closeAllPanels(pl);
+    }],
+
+    // ---------- 角色卡、血条 ----------
+    ['角色卡：玩家编辑自己的卡（护甲、力量）并保存 → 落盘；DM 打开同一张卡看到新值', async () => {
+      await pl.click('[data-panel="panel-character"]');
+      await pl.waitForFunction(n => document.getElementById('char-sheet').classList.contains('visible') &&
+        document.getElementById('char-name').value === n, PLAYER);
+      await pl.click('#char-edit-btn');
+      await pl.fill('#char-ac', '15');
+      await pl.fill('#attr-str', '2');
+      await pl.click('#char-save-btn');
+      await waitFor(() => readCards()[PLAYER]?.ac === 15 && readCards()[PLAYER].attributes.strength === 2,
+        'characters.json 写入新的护甲和力量');
+      await dm.click('[data-panel="panel-character"]');
+      await dm.locator('#char-list-items .char-open').filter({ hasText: new RegExp(`^📋 ${PLAYER}$`) }).click();
+      await dm.waitForFunction(() => document.getElementById('char-ac').value === '15' &&
+        document.getElementById('attr-str').value === '2');
+      await closeAllPanels(pl);
+    }],
+    ['血条：玩家点 − / +，血条和文件跟着变，DM 正在看的这张卡同步；DM 自己没有血条', async () => {
+      const hpIs = s => pl.waitForFunction(s => document.getElementById('hp-bar-text').textContent === s, s);
+      await hpIs('10 / 10');
+      await pl.click('#hp-minus');
+      await hpIs('9 / 10');
+      await waitFor(() => readCards()[PLAYER]?.hp.cur === 9, 'characters.json 里血量变成 9');
+      await dm.waitForFunction(() => document.getElementById('char-hp-cur').value === '9');
+      await pl.click('#hp-plus');
+      await hpIs('10 / 10');
+      await dm.waitForFunction(() => document.getElementById('char-hp-cur').value === '10');
+      assert(!(await dm.evaluate(() => document.getElementById('hp-hud').classList.contains('show'))), 'DM 不该有血条');
+    }],
+    ['删除角色卡：DM 新建一张再删，第一下只变成「确认删除？」，第二下才删；玩家的名单跟着更新', async () => {
+      const TEMP = '冒烟临时卡';
+      await dm.click('#new-char-btn');
+      await dm.fill('#char-name', TEMP);
+      await dm.click('#char-save-btn');
+      await waitFor(() => TEMP in readCards(), 'characters.json 写入新卡');
+      await pl.click('[data-panel="panel-character"]');   // 打开面板才拉名单
+      await pl.waitForFunction(t => [...document.querySelectorAll('#char-select option')].some(o => o.value === t), TEMP);
+      const del = dm.locator('#char-list-items .char-list-item').filter({ hasText: TEMP }).locator('.char-del');
+      await del.click();
+      assert((await del.innerText()) === '确认删除？', `第一下之后按钮是「${await del.innerText()}」`);
+      await dm.waitForTimeout(300);
+      assert(TEMP in readCards(), '只点了一下就删了');
+      await del.click();
+      await waitFor(() => !(TEMP in readCards()), 'characters.json 删掉临时卡');
+      await pl.waitForFunction(t => ![...document.querySelectorAll('#char-select option')].some(o => o.value === t), TEMP);
+      assert(PLAYER in readCards(), '删临时卡把别的卡也删了');
+      await closeAllPanels(dm);
+      await closeAllPanels(pl);
+    }],
+
+    // ---------- NPC、迷雾 ----------
+    ['NPC：DM 放一个 → 玩家看得到并落盘；拖动吸附 → 玩家看到新位置；双击删除', async () => {
+      await dm.click('[data-panel="panel-npcs"]');
+      await dm.click('#panel-npcs .npc-color[title="红色"]');
+      await pl.waitForFunction(() => worldNpcsData.length === 1 && worldNpcNodes.size === 1);
+      await waitFor(() => readWorld().npcs?.length === 1, 'world.json 写入 NPC');
+      await closeAllPanels(dm);
+      const n = await dm.evaluate(() => ({ ...worldNpcsData[0] }));
+      const from = await toScreen(dm, (n.gridX + 0.5) * 50, (n.gridY + 0.5) * 50);
+      assert(await konvaTopIs(dm, from, 'worldNpcNodes.get(worldNpcsData[0].id)'), 'NPC 被别的东西压着，点不到');
+      const to = await toScreen(dm, (n.gridX + 2.4) * 50, (n.gridY + 1.3) * 50);   // 故意不对齐，验证吸附
+      await dragOnCanvas(dm, from, to);
+      await pl.waitForFunction(([x, y]) => worldNpcsData[0]?.gridX === x && worldNpcsData[0]?.gridY === y, [n.gridX + 2, n.gridY + 1]);
+      await waitFor(() => readWorld().npcs?.[0]?.gridX === n.gridX + 2, 'world.json 写入 NPC 新位置');
+      const at = await toScreen(dm, (n.gridX + 2.5) * 50, (n.gridY + 1.5) * 50);
+      await dm.mouse.dblclick(at.x, at.y);
+      await pl.waitForFunction(() => worldNpcsData.length === 0 && worldNpcNodes.size === 0);
+      await waitFor(() => readWorld().npcs?.length === 0, 'world.json 删掉 NPC');
+    }],
+    ['迷雾：DM 拉一块 → 玩家那边不透明、DM 半透明，并落盘；DM 双击删掉', async () => {
+      await dm.click('#btn-fog');
+      const n = await dm.evaluate(() => {   // 放在地图左边，避开棋子、笔画和地图四角的按钮
+        const m = [...placedMapNodes.values()][0];
+        return { x: m.x(), y: m.y() };
+      });
+      const a = await toScreen(dm, n.x - 200, n.y);
+      const b = await toScreen(dm, n.x - 60, n.y + 100);
+      await dragOnCanvas(dm, a, b);
+      await pl.waitForFunction(() => worldFogData.length === 1 && worldFogNodes.size === 1);
+      await waitFor(() => readWorld().fogRects?.length === 1, 'world.json 写入迷雾');
+      const plOpacity = await pl.evaluate(() => [...worldFogNodes.values()][0].opacity());
+      const dmOpacity = await dm.evaluate(() => [...worldFogNodes.values()][0].opacity());
+      assert(plOpacity > 0.95, `玩家那边的迷雾应该不透明，opacity=${plOpacity}`);
+      assert(dmOpacity < 0.9, `DM 那边的迷雾应该半透明，opacity=${dmOpacity}`);
+      await dm.click('#btn-move');
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      assert(await konvaTopIs(dm, mid, '[...worldFogNodes.values()][0]'), '迷雾被别的东西压着，双击不到');
+      await dm.mouse.dblclick(mid.x, mid.y);
+      await pl.waitForFunction(() => worldFogData.length === 0 && worldFogNodes.size === 0);
+      await waitFor(() => readWorld().fogRects?.length === 0, 'world.json 删掉迷雾');
+    }],
+
+    // ---------- 退出 ----------
+    ['退出：玩家乙点「退出」立刻离开（不等宽限期）：DM 看到离开消息，名单、棋子、颜色都释放', async () => {
+      await p2.click('[data-panel="panel-players"]');
+      await p2.click('#panel-players button[data-color="yellow"]');
+      await dm.waitForFunction(() => worldTokensData.some(t => t.color === 'yellow'));
+      const yellowTaken = want => pl.waitForFunction(want =>
+        document.querySelector('.color-option[onclick*="yellow"]').classList.contains('taken') === want, want);
+      await yellowTaken(true);
+      await closeAllPanels(p2);
+      p2.once('dialog', d => d.accept());   // 「确定要退出游戏吗？」
+      await p2.click('#exit-btn');
+      await p2.waitForURL(`${BASE}/`);
+      await dm.waitForFunction(n => !rosterData.some(p => p.name === n), PLAYER2);
+      await dm.waitForFunction(n => document.getElementById('chat-panel-messages').textContent.includes(`${n} 离开了游戏`), PLAYER2);
+      await dm.waitForFunction(() => !worldTokensData.some(t => t.color === 'yellow'));
+      await yellowTaken(false);
+      await waitFor(() => !readWorld().tokens?.some(t => t.color === 'yellow'), 'world.json 删掉乙的棋子');
+    }],
+
+    ['所有页面都没有未捕获的 JS 异常', async () => {
+      const errs = [...dm.errors.map(e => `DM: ${e}`), ...pl.errors.map(e => `玩家: ${e}`),
+                    ...(p2?.errors || []).map(e => `玩家乙: ${e}`)];
       if (errs.length) throw new Error(errs.join('\n'));
     }],
     // 最后一步：会把服务端关掉
