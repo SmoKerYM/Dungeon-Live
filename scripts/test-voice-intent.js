@@ -120,6 +120,14 @@ const CASES = [
   ['用短剑的命中投',        'attack', 'finesse', 'normal',        3, '命中投（敏捷 +3，未加熟练）'],
   // 符具走智/感/魅取高（V 的感知 +3 最高），熟练只有禾易苇有
   ['甩张黄符的命中投',      'attack', 'mental',  'normal',        3, '命中投（感知 +3，未加熟练）'],
+  // 符箓 / 符具 + 攻击动词即命中投；「超自然」里的「自然」不能抢成自然检定
+  ['使用符箓攻击',          'attack', 'mental',  'normal',        3, '命中投（感知 +3，未加熟练）'],
+  ['用符箓攻击超自然生物',  'attack', 'mental',  'normal',        3, '命中投（感知 +3，未加熟练）'],
+  ['用符具攻击鬼怪',        'attack', 'mental',  'normal',        3, '命中投（感知 +3，未加熟练）'],
+  ['用符录攻击影魔',        'attack', 'mental',  'normal',        3, '命中投（感知 +3，未加熟练）'],
+  ['拿符纸砸链魔',          'attack', 'mental',  'normal',        3, '命中投（感知 +3，未加熟练）'],
+  ['用符咒攻击恶魔',        'attack', 'mental',  'normal',        3, '命中投（感知 +3，未加熟练）'],
+  ['超自然生物的自然检定',  'skill',  'nature',  'normal',        1, '自然检定'],
   ['开枪的命中投加熟练',    'attack', 'ranged',  'normal',        5, '命中投（敏捷 +3，熟练 +2）'],
   ['attack roll with proficiency',  'attack', 'finesse', 'normal', 5, '命中投（敏捷 +3，熟练 +2）'],
   ['attack roll with disadvantage', 'attack', 'finesse', 'disadvantage', 3, '带劣势的命中投（敏捷 +3，未加熟练）'],
