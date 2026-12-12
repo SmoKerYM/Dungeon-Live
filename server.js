@@ -10,6 +10,9 @@ const { registerVoiceRollHandlers, isVoiceRollEnabled } = require('./lib/voice-r
 const { createRecap } = require('./lib/recap');
 // 战斗轮：全部实现在 lib/combat/ 下，这里只做接线
 const { createCombat } = require('./lib/combat');
+// 前后端共用的表格与排版（浏览器那边由 /shared 静态挂出同一批文件）
+const { ATTR_CN, SKILL_CN } = require('./shared/dnd-tables');
+const { DICE_REACTIONS } = require('./shared/dice-card');
 
 // 笔记文件路径（Render Disk 挂载点）
 const NOTES_FILE = process.env.NODE_ENV === 'production' ? '/data/notes.txt' : './data/notes.txt';
@@ -336,18 +339,6 @@ const VOICE_ASR_CONFIG = {
   region: process.env.ASR_REGION || ''
 };
 
-const ATTR_CN = {
-  strength: '力量', dexterity: '敏捷', constitution: '体质',
-  intelligence: '智力', wisdom: '感知', charisma: '魅力'
-};
-const SKILL_CN = {
-  athletics: '运动', acrobatics: '体操', sleightOfHand: '巧手', stealth: '隐匿',
-  arcana: '奥秘', history: '历史', investigation: '调查', nature: '自然',
-  religion: '宗教', animalHandling: '驯兽', insight: '洞悉', medicine: '医药',
-  perception: '察觉', survival: '求生', deception: '欺瞒', intimidation: '威吓',
-  performance: '表演', persuasion: '游说'
-};
-
 // 只把影响结论的字段纳入指纹，改血量不该触发重新生成
 function characterFingerprint(c) {
   const src = JSON.stringify({
@@ -529,14 +520,17 @@ const io = new Server(server, {
 const PORT = process.env.PORT || 3000;
 
 // 静态文件服务
-app.use(express.static(path.join(__dirname, 'public'), {
+const staticOptions = {
   setHeaders(res, filePath) {
     // 绝大部分 CSS/JS 都内联在 HTML 里，HTML 一旦被缓存，等于整个前端被冻在旧版本。
-    // public/voice-roll/ 下的独立 .js / .css 同理：被启发式缓存住，玩家拿到的就是旧版前端。
+    // 独立的 .js / .css 同理：被启发式缓存住，玩家拿到的就是旧版前端。
     // no-cache 只是要求每次带 ETag 回源校验，内容没变仍走 304，开销很小。
     if (/\.(html|js|css)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
   }
-}));
+};
+app.use(express.static(path.join(__dirname, 'public'), staticOptions));
+// 前后端共用的纯数据 / 纯函数（服务端直接 require 同一批文件）
+app.use('/shared', express.static(path.join(__dirname, 'shared'), staticOptions));
 
 // 游戏状态存储
 const gameState = {
@@ -566,8 +560,8 @@ const combat = createCombat({
   getPlayerBySocketId: (id) => gameState.players.get(id)
 });
 
-/** 骰子卡片能用的 reaction（前端 game.html 的 DICE_REACTIONS 是同一份，改一边要改另一边） */
-const DICE_REACTIONS = ['❓', '❗', '😂', '🫳', '😡', '💀', '🍀', '🤡', '🙏'];
+/** 骰子卡片能用的 reaction（和前端共用 shared/dice-card.js 那一份） */
+const DICE_REACTION_EMOJIS = DICE_REACTIONS.map(r => r.emoji);
 
 // Socket.IO 连接处理
 io.on('connection', (socket) => {
@@ -782,7 +776,7 @@ io.on('connection', (socket) => {
   // 点别的表情 = 换成那个；再点自己已经点的那个 = 取消
   socket.on('dice:react', (data) => {
     const player = gameState.players.get(socket.id);
-    if (!player || !data || !DICE_REACTIONS.includes(data.emoji)) return;
+    if (!player || !data || !DICE_REACTION_EMOJIS.includes(data.emoji)) return;
     const entry = gameState.chatHistory.find(e => e.type === 'dice' && e.id && e.id === data.id);
     if (!entry) return;
 

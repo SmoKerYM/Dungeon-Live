@@ -8,11 +8,9 @@
  *
  * 谁引入：game.html，在主 <script> 之前引入本文件；buildDiceCard 里只有一行
  *         `window.DamageCard.html(entry.damage, escapeHtml)` 的钩子。
- * 依赖：调用方传进来的 escapeHtml（复用 game.html 那份，不偷用全局变量）。
- *
- * ⚠️ 明细行的排版规则（各段空一格、全角「）」后不留空格）和服务端
- *    lib/voice-roll/dice.js 的 formatModifierBreakdown 是一对，前端拿不到 lib/，
- *    改一边要记得改另一边。
+ * 依赖：调用方传进来的 escapeHtml（复用 game.html 那份，不偷用全局变量）；
+ *       明细行排版用 /shared/dice-card.js 的 DiceCardShared.formatBreakdown（和服务端同一份），
+ *       game.html 在本文件之前加载它。
  */
 (function () {
     'use strict';
@@ -46,14 +44,8 @@
 
         // 明细：逐颗骰子 + 每一项调整值（带理由），例如
         // 「5 + 6 + 3 敏捷（刀具·力敏取高）+ 6 剔骨刀（V 专属）= 20」
-        const tokens = [rolls.map(r => esc(String(r))).join(' + ')];
-        parts.forEach(part => {
-            const note = part.note ? `（${esc(part.note)}）` : '';
-            tokens.push(`${part.value < 0 ? '−' : '+'} ${Math.abs(part.value)} ` +
-                        `${esc(part.name)}${note}`);
-        });
-        tokens.push(`= ${esc(String(damage.total))}`);
-        const breakdown = tokens.join(' ').replace(/）\s+/g, '）');
+        const breakdown = DiceCardShared.formatBreakdown(
+            rolls.map(r => esc(String(r))).join(' + '), parts, damage.total, esc);
 
         // 大成功翻倍了骰子数，得说出来，否则「2d8 的攻击怎么滚出 4 颗骰子」没人看得懂
         const critTag = damage.crit

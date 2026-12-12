@@ -1238,6 +1238,9 @@
     <script src="https://unpkg.com/konva@9/konva.min.js"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.19.1/cdn/themes/dark.css" />
     <script type="module" src="https://cdn.jsdelivr.net/npm/@shoelace-style/shoelace@2.19.1/cdn/shoelace-autoloader.js"></script>
+    <!-- 前后端共用的表格与排版（服务端 require 的是同一批文件），主 <script> 和 damage-card.js 都要用，所以最先加载 -->
+    <script src="/shared/dnd-tables.js"></script>
+    <script src="/shared/dice-card.js"></script>
     <!-- 语音掷骰：这个功能的 CSS/JS 是独立文件（不内联），见 lib/voice-roll 与 public/voice-roll -->
     <link rel="stylesheet" href="/voice-roll/voice-roll.css">
     <!-- 伤害骰在骰子卡片里的那一行：渲染逻辑和样式都在独立文件里，
@@ -2463,25 +2466,11 @@
         }
 
         // 命中投带 modifierParts：逐项展开并写出理由，任何人只看这张卡片就能复核这次掷骰。
-        // ⚠️ 这里的排版规则和服务端 lib/voice-roll/dice.js 的 formatModifierBreakdown 是一对，
-        //    前端拿不到 lib/，所以改一边要记得改另一边
+        // 排版规则和服务端是同一份（shared/dice-card.js 的 formatBreakdown）
         const modParts = Array.isArray(entry.modifierParts) ? entry.modifierParts : null;
         let breakdownHtml = '';
         if (modParts && modParts.length && diceHtml) {
-            const tokens = [diceHtml];
-            modParts.forEach(part => {
-                const note = part.note ? `（${escapeHtml(part.note)}）` : '';
-                if (part.value === 0 && part.name === '熟练') {
-                    // 「没加熟练」本身也是要被看见的信息
-                    tokens.push(`+ 未加熟练${note}`);
-                } else {
-                    tokens.push(`${part.value < 0 ? '−' : '+'} ${Math.abs(part.value)} ` +
-                                `${escapeHtml(part.name)}${note}`);
-                }
-            });
-            tokens.push(`= ${escapeHtml(String(entry.result))}`);
-            // 全角右括号自带视觉间距，后面不再留空格
-            breakdownHtml = tokens.join(' ').replace(/）\s+/g, '）');
+            breakdownHtml = DiceCardShared.formatBreakdown(diceHtml, modParts, entry.result, escapeHtml);
         } else if (advantage !== 'normal' && rolls.length > 1 && hasKept) {
             breakdownHtml = `${diceHtml}${escapeHtml(modPart)} = ${escapeHtml(String(entry.result))}`;
         } else if (rolls.length > 1 || (rolls.length && modifier !== 0)) {
@@ -2545,18 +2534,8 @@
     }
 
     // ===== 骰子卡片的 reaction =====
-    // 服务端 server.js 的 DICE_REACTIONS 是同一份，改一边要改另一边
-    const DICE_REACTIONS = [
-        { emoji: '❓', title: '？？？' },
-        { emoji: '❗', title: '！！！' },
-        { emoji: '😂', title: '笑死' },
-        { emoji: '🫳', title: '摸摸头' },
-        { emoji: '😡', title: '愤怒' },
-        { emoji: '💀', title: '寄了' },
-        { emoji: '🍀', title: '欧皇附体' },
-        { emoji: '🤡', title: '小丑竟是我自己' },
-        { emoji: '🙏', title: '骰神保佑' }
-    ];
+    // 和服务端共用 shared/dice-card.js 那一份（服务端只认那里面的表情）
+    const DICE_REACTIONS = DiceCardShared.DICE_REACTIONS;
 
     // 卡片下面那行「😂 2  🫳 1」；自己点过的高亮，悬停看是谁点的
     function diceReactionsHtml(entry) {
@@ -3882,59 +3861,10 @@
 
     // ========== 角色卡系统 ==========
 
-    // 技能与属性映射
-    const skillAttributeMap = {
-        athletics: 'strength',        // 运动 (力量)
-        acrobatics: 'dexterity',      // 体操 (敏捷)
-        sleightOfHand: 'dexterity',   // 巧手 (敏捷)
-        stealth: 'dexterity',         // 隐匿 (敏捷)
-        arcana: 'intelligence',       // 奥秘 (智力)
-        history: 'intelligence',      // 历史 (智力)
-        investigation: 'intelligence', // 调查 (智力)
-        nature: 'intelligence',       // 自然 (智力)
-        religion: 'intelligence',     // 宗教 (智力)
-        animalHandling: 'wisdom',     // 驯兽 (感知)
-        insight: 'wisdom',            // 洞悉 (感知)
-        medicine: 'wisdom',           // 医药 (感知)
-        perception: 'wisdom',         // 察觉 (感知)
-        survival: 'wisdom',           // 求生 (感知)
-        deception: 'charisma',        // 欺瞒 (魅力)
-        intimidation: 'charisma',     // 威吓 (魅力)
-        performance: 'charisma',      // 表演 (魅力)
-        persuasion: 'charisma'        // 游说 (魅力)
-    };
-
-    // 技能中文名
-    const skillNames = {
-        athletics: '运动',
-        acrobatics: '体操',
-        sleightOfHand: '巧手',
-        stealth: '隐匿',
-        arcana: '奥秘',
-        history: '历史',
-        investigation: '调查',
-        nature: '自然',
-        religion: '宗教',
-        animalHandling: '驯兽',
-        insight: '洞悉',
-        medicine: '医药',
-        perception: '察觉',
-        survival: '求生',
-        deception: '欺瞒',
-        intimidation: '威吓',
-        performance: '表演',
-        persuasion: '游说'
-    };
-
-    // 属性中文名
-    const attrNames = {
-        strength: '力量',
-        dexterity: '敏捷',
-        constitution: '体质',
-        intelligence: '智力',
-        wisdom: '感知',
-        charisma: '魅力'
-    };
+    // 技能→属性、技能 / 属性中文名：和服务端共用 shared/dnd-tables.js 那一份
+    const skillAttributeMap = DndTables.SKILL_ATTR;
+    const skillNames = DndTables.SKILL_CN;
+    const attrNames = DndTables.ATTR_CN;
 
     // 属性对应 input ID
     const attrInputIds = {

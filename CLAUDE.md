@@ -37,6 +37,9 @@ coc_app/
 │       └── system-prompt.txt  # summarize.js 的 system prompt
 │   └── combat/
 │       └── index.js           # 战斗轮：createCombat({io, filePath, getPlayerBySocketId})；DM 口令解析、命中判定、按身份裁剪 AC
+├── shared/                # 前后端共用的唯一一份：Node 直接 require，浏览器经 /shared 静态挂载用 <script src> 拿全局对象
+│   ├── dnd-tables.js          # DndTables：属性 / 技能中文名、技能→属性（语音掷骰、角色卡 AI 总结、角色卡面板）
+│   └── dice-card.js           # DiceCardShared：DICE_REACTIONS、明细行排版 formatBreakdown（命中投 + 伤害行）
 ├── public/
 │   ├── index.html         # Login page (~229 lines)
 │   ├── game.html          # Main game UI (inline CSS+JS, Konva VTT model)
@@ -191,7 +194,7 @@ npm test        # 语音掷骰用例 + socket 事件配对 + 冒烟测试（冒�
 ```
 
 ## Important Notes
-- HTML **and the standalone `.js` / `.css` under `public/voice-roll/`** are served with `Cache-Control: no-cache` (see the `express.static` options): nearly every CSS and JS byte is inline in the HTML, so a cached HTML freezes the entire frontend on an old build — and a cached `voice-roll.js` freezes that module the same way. `no-cache` only forces ETag revalidation — unchanged content still returns 304
+- HTML **and every standalone `.js` / `.css`** (under `public/` and `/shared`) are served with `Cache-Control: no-cache` (see `staticOptions` in `server.js`): nearly every CSS and JS byte is inline in the HTML, so a cached HTML freezes the entire frontend on an old build — and a cached `voice-roll.js` freezes that module the same way. `no-cache` only forces ETag revalidation — unchanged content still returns 304
 - **护甲（AC）**在角色卡顶栏的「血量」和「熟练加值」之间，编辑方式跟熟练加值一样（编辑模式下的 number 输入框）。默认 `DEFAULT_AC = 12`，`characters.json` 里的老卡没有 `ac` 字段，读卡时按默认值显示、保存时补上。它**没有**进 `characterFingerprint()`：AI 总结讲的是「这个人擅长什么」，护甲不改变那个结论，算进去只会让所有卡的缓存白白失效
 - **iPad 的双指捏合**被接管成地图缩放（`initStagePinchZoom`）。Safari 默认把捏合当成缩放整个页面（放大顶飞布局、缩小退到标签页总览），要三道一起上才拦得住：`<meta name="viewport">` 的 `user-scalable=no, maximum-scale=1`、`#viewport { touch-action: none }`、以及全局 `preventDefault` 掉 Safari 专有的 `gesturestart/gesturechange/gestureend`。少任何一道都还会漏。接管后双指同时支持缩放和平移（按两指中点换算，和滚轮缩放共用 `MIN_ZOOM/MAX_ZOOM` 夹紧）；第二根手指落下时要 `konvaStage.stopDrag()`，否则 Konva 会继续跟着第一根手指甩画布
 - **AI character summary**: `character:summarize` calls DeepSeek server-side (`DEEPSEEK_API_KEY` env var — never exposed to the client) and caches the result in the character's `aiSummary`. The cache key is `characterFingerprint()`, a hash of the fields that actually change the conclusion (attributes / proficiency / saves / skills / feats) — editing HP does not trigger regeneration. Model is `deepseek-flash` with `thinking: { type: 'disabled' }`; the reasoning variant costs 3-4x for no benefit on this task
@@ -202,7 +205,7 @@ npm test        # 语音掷骰用例 + socket 事件配对 + 冒烟测试（冒�
 - `proficientFor` 是按角色卡 `name` **精确匹配**的，所以 `characters.json` 里那几张 `禾易苇 6100块钱` 之类的卡拿不到符具熟练。斧头锤子撬棍铁管虽然按临时武器给熟练，伤害仍是钝器 2d6（不是临时武器的 2d4），所以它们没并进 `improvised` 类
 - **命中投的属性**：`melee`（棍棒、斧锤、临时武器）用力量，`ranged`（枪）用敏捷，`mental`（符具）取智力/感知/魅力最高的，`finesse`（刀匕首、飞刀、短剑细剑、**徒手**，以及没提武器时）取力量/敏捷中较高的、相等记为敏捷（本桌规则）。`buildAttackPlan(card, intent)` 一次算出属性、是否加熟练**和两者的理由**，调整值 / label / 卡片明细全都从它出，别各算一遍
 - **可观测性（用户硬性要求）**：命中投的卡片要让任何人只看这一张卡就能复核——明细行逐项写出数值和理由「15 + 3 敏捷（刀类·力敏取高）+ 2 熟练（刀类·默认熟练）= 20」，没加熟练也要显示「未加熟练（未提武器·默认不加）」；再加一行灰色小字「识别自：「原话」· 规则/AI」。对应字段是 `modifierParts`（每项带 `note`）、`transcript`、`intentSource`，和 `label` 一样必须同时走实时广播与历史回放
-- 明细行的排版（各段空一格、全角「）」后不留空格）在 `lib/voice-roll/dice.js` 的 `formatModifierBreakdown` 和 `game.html` 的 `buildDiceCard` 里**各有一份**（前端拿不到 `lib/`），改一边要改另一边；`scripts/test-voice-intent.js` 逐字校验服务端那份
+- 明细行的排版（各段空一格、全角「）」后不留空格）**只有一份**：`shared/dice-card.js` 的 `formatBreakdown`。服务端 `formatModifierBreakdown`、前端 `buildDiceCard` 和 `damage-card.js` 都调它（前端传 `escapeHtml`，服务端不转义）；`scripts/test-voice-intent.js` 逐字校验输出
 - **伤害骰跟在命中投后面自动投出**（用户 2026-09-26 定的本桌规则，全部写在 `vocab.js` 的 `DAMAGE_CLASSES` + `WEAPON_CLASSES.damage` 里）：刀具 2d8、钝器 2d6、徒手 1d8、业余器具（飞刀、临时武器）2d4、手枪 2d10、步枪 2d12、符具 2d6（魔法伤害）。**所有二选一/三选一的调整值都取角色卡上较高的那项**——物理类取力量/敏捷较高的（并列记敏捷），符具取智力/感知/魅力最高的（并列按智→感→魅）。手枪**不加**任何调整值
 - 伤害类别和武器类别是**两张表**，不是一一对应：飞刀命中投算刀（灵巧、默认熟练）但伤害算业余器具 2d4；徒手命中投和伤害都走力敏取高、伤害是自己一类的 1d8；短剑细剑伤害算刀具 2d8；斧头锤子撬棍铁管都算钝器。`剔骨刀` 和 `飞刀` 从 `knife` 里拆出来单成一类，`手枪`/`步枪` 从 `ranged` 里拆出来——因为伤害要分，命中投的口径反而没变
 - **判不出武器就不投伤害**：只说「命中投」「砍他一刀」（`none`）、或只说「开枪」没说手枪还是步枪（`ranged`）时，命中投照投，伤害那行写「没听出用的什么武器 / 没听出是手枪还是步枪，伤害没投」。2d4 和 2d12 差太远，猜错比不投更糟；玩家补一句再说一次即可
@@ -210,7 +213,7 @@ npm test        # 语音掷骰用例 + socket 事件配对 + 冒烟测试（冒�
 - **符具的「对抗超自然生物」是预览卡片上的勾选框**（2d6 → 4d6）。口述里提到鬼怪 / 恶魔 / 影魔 / 超自然（`vocab.js` 的 `SUPERNATURAL_WORDS_CN`）时服务端在 `voice:intent` 的 `damage.supernaturalGuess` 里**预勾**，玩家仍可取消——真正投哪种只看确认时勾没勾。有这个勾选框时**强制关掉自动确认**，否则 1.5 秒倒计时投出去了玩家还没来得及勾
 - 大成功（采用的那颗 d20 = 20）**骰子数翻倍**（2d8 → 4d8），调整值不翻倍；大失败（= 1，必定未命中）**不投伤害**，卡片写「大失败·未命中」。两者都按 `kept` 判断，和卡片上的大成功/大失败标记同一个依据
 - 单独要一个伤害骰仍然不支持：文本里有「伤害 / damage」**且没有攻击触发词**时回 `voice:error`「伤害骰会跟着命中投一起投，不用单独投」。有触发词的（「攻击检定，顺便算伤害」）照常走命中投——判定顺序因此从「伤害优先于攻击」改成了「先看有没有攻击触发词」
-- 伤害那一行的渲染在 `public/voice-roll/damage-card.js`（`window.DamageCard.html`），`game.html` 的 `buildDiceCard` 里只有一行钩子；样式在 `damage-card.css`。明细行的排版规则和命中投那行一样是前后端各一份（`lib/voice-roll/dice.js` 的 `formatModifierBreakdown` ↔ `damage-card.js`），改一边要改另一边
+- 伤害那一行的渲染在 `public/voice-roll/damage-card.js`（`window.DamageCard.html`），`game.html` 的 `buildDiceCard` 里只有一行钩子；样式在 `damage-card.css`。明细行的排版和命中投那行是同一个函数（`shared/dice-card.js`）
 - 意图识别是**规则优先、DeepSeek 兜底**：`parseRollIntent()` 覆盖绝大多数说法（0ms、0 成本、不会幻觉），判不出来才调 LLM。**LLM 只输出意图枚举，不掷骰、不算数、不碰角色卡数值**——它的随机数不可信、算术偶尔出错。LLM 返回的 JSON 一律过 `validateIntent()` 严格校验，任何一项不合法都按「没听懂」处理
 - 规则层只认明确的攻击触发词（命中投 / 攻击检定 / attack roll / to hit…）；只描述动作的（「我砍他一刀」「偷袭」）交给 LLM。「偷袭」判成命中投而不是隐匿，「擒抱」判成运动而不是命中投——这些歧义写在 system prompt 里
 - 「豁免」是**硬规则**：转写文本里出现「豁免」就走豁免路径，不交给 LLM；说了豁免却没说是哪一项 → 直接报错「没听清是哪项豁免」，不猜也不调 LLM。规则表里**只放无歧义的别名**（「撒谎」这种——自己说谎是欺瞒、看别人说谎是洞悉——必须留给 LLM）
@@ -236,7 +239,7 @@ npm test        # 语音掷骰用例 + socket 事件配对 + 冒烟测试（冒�
 - **战斗轮（combat）**：DM 用语音或聊天框 `@ai` 说口令（「战斗开始 / 进入战斗轮」「怪物 AC 15 / AC 改成十八」「公开 AC / 不让玩家知道」「结束战斗」），`lib/voice-roll/index.js` 的 `handleTranscript` 遇到 `role === 'DM'` 就转给 `combat.handleDmText`——**只走规则不调 LLM**，判不出来回「没听懂」并列出可说的口令。DM 因此也有麦克风按钮和 `@ai` 建议项。DM 底栏「聊天」左边还有个「⚔️ 战斗」按钮（`toggleCombatFromRail`）：不在战斗时点它打开并固定聊天窗、进入战斗轮；战斗中按钮标红，再点只结束战斗、不动聊天窗。DM 的 banner 是 `⚔️ 战斗中 AC[输入框] ☐告知玩家 ✕`，没有「设置」按钮——改完 AC 停 0.2 秒自动同步；玩家的 banner 公开时是 `⚔️ 战斗中 AC 15`，没公开就只有 `⚔️ 战斗中`。整场战斗只有**一个**怪物 AC（用户 2026-12-12 定）
 - 命中判定（本桌按 5e）：战斗中且设了 AC 时，命中投写入 `hitCheck: { hit, ac, acHidden }`——天然 20 必中、天然 1 必失，其余 `总值 >= AC` 算命中；没设 AC 就照常投、不判。**未命中照样投伤害**，但伤害行整行变灰（`DamageCard.html(..., { missed })`），卡片上醒目的红色「未命中」。玩家也能看到命中 / 未命中，只是 AC 未公开时看不到数值
 - AC 未公开不是只在前端藏：`combat.emitDiceResult` 按身份逐个 socket 发 `dice:result`，`joinSuccess` 的历史也过 `combat.redactEntry`。`acHidden` 是掷骰那一刻的快照，DM 之后再公开，老卡片不补 AC
-- **骰子 reaction**：每条骰子条目有服务端给的 `id`（老历史没有 id，就不能点），`reactions` 存在条目里随聊天历史落盘。交互照 Telegram：**每人每条只留一个表情**（点别的 = 换掉，再点自己那个 = 取消），点别人已经点出来的表情 = 跟一个同样的；iPad / iPhone 没有悬停，**长按**卡片 450ms 打开表情条、点别处收起（`bindLongPress`）；`:hover` 规则包在 `@media (hover: hover)` 里，否则 iOS 点一下 `:hover` 会粘住、普通点按就误开表情条。悬停骰子卡片（包括自己的）0.3s 渐入表情条（浮在卡片内部最下面一行正中），已点出的 reaction 贴卡片左边排。可用表情在 `server.js` 和 `game.html` 的 `DICE_REACTIONS` 里**各有一份**，改一边要改另一边
+- **骰子 reaction**：每条骰子条目有服务端给的 `id`（老历史没有 id，就不能点），`reactions` 存在条目里随聊天历史落盘。交互照 Telegram：**每人每条只留一个表情**（点别的 = 换掉，再点自己那个 = 取消），点别人已经点出来的表情 = 跟一个同样的；iPad / iPhone 没有悬停，**长按**卡片 450ms 打开表情条、点别处收起（`bindLongPress`）；`:hover` 规则包在 `@media (hover: hover)` 里，否则 iOS 点一下 `:hover` 会粘住、普通点按就误开表情条。悬停骰子卡片（包括自己的）0.3s 渐入表情条（浮在卡片内部最下面一行正中），已点出的 reaction 贴卡片左边排。可用表情只有一份：`shared/dice-card.js` 的 `DICE_REACTIONS`（服务端只认这里面的 emoji）
 - `data/` is **git-ignored**. Production (`NODE_ENV=production`) reads and writes the Render persistent disk at `/data`; the repo's `data/` is only a local dev snapshot, so untracking it cannot affect deployed data. `map_assets.json` alone runs to tens of MB of Base64
 - Map images are Base64-encoded and can be large (50MB max buffer); stored in `data/map_assets.json`
 - World state persisted to `data/world.json`; debounced 500ms on every mutation

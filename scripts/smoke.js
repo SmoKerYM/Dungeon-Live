@@ -30,6 +30,15 @@ let pl = null;   // 玩家的页面
 async function startServer() {
   const env = { ...process.env, PORT: String(PORT), DEEPSEEK_API_KEY: '', ASR_API_KEY: '' };
   delete env.NODE_ENV;   // 生产模式会去读写 /data
+  // 预置玩家的角色卡：@ai 命中投要读它（敏捷 +3、熟练 +2）
+  fs.mkdirSync(path.join(dataDir, 'data'));
+  fs.writeFileSync(path.join(dataDir, 'data', 'characters.json'), JSON.stringify({
+    [PLAYER]: {
+      name: PLAYER, hp: { cur: 10, max: 10 }, ac: 12, proficiencyBonus: 2,
+      attributes: { strength: 1, dexterity: 3, constitution: 0, intelligence: 0, wisdom: 0, charisma: 0 },
+      savingThrows: [], skills: [], feats: []
+    }
+  }));
   // 数据路径是相对 cwd 的 ./data/...，所以 cwd 指向临时目录就和本地数据完全隔离
   server = spawn(process.execPath, [path.join(ROOT, 'server.js')], { cwd: dataDir, env });
   server.stdout.on('data', d => serverLog.push(String(d)));
@@ -178,6 +187,17 @@ async function main() {
       await dm.click('#chat-panel-messages .dice-react-picker button[data-emoji="😂"]');
       await pl.waitForFunction(() => [...document.querySelectorAll('.dice-reaction')]
         .some(el => el.textContent.includes('😂') && el.textContent.includes('1')));
+    }],
+    ['@ai 命中投：玩家打字掷骰，DM 看到带逐项明细和伤害行的卡片', async () => {
+      await pl.waitForFunction(() => VoiceRoll.canRollFromText());   // 角色卡拉下来之后才能用
+      await sendChat(pl, '@ai 用匕首命中投');
+      // 规则判得出来、置信度高：预览卡片 1.5 秒后自动掷
+      const card = dm.locator('#chat-panel-messages .dice-card:has(.dice-card-label:has-text("命中投"))');
+      await card.waitFor();
+      const expr = await card.locator('.dice-card-expr').innerText();
+      assert(/\+ 3 敏捷（.+）\+ 2 熟练（.+）= \d+/.test(expr), `明细行不对：${expr}`);
+      const dmg = await card.locator('.dice-damage-expr').innerText();
+      assert(/\+ 3 敏捷（.+）= \d+$/.test(dmg), `伤害明细不对：${dmg}`);
     }],
     ['共享笔记：玩家写 → DM 收到 → notes.txt 变了 → 玩家刷新后还在', async () => {
       const text = `冒烟笔记 ${Date.now()}`;

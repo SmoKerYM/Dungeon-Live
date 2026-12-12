@@ -1,5 +1,5 @@
 {
-  "watch": ["server.js", "lib", "public"],
+  "watch": ["server.js", "lib", "public", "shared"],
   "ignore": ["data/*", "data/**/*"],
   "ext": "js,json,html,css,txt"
 }
