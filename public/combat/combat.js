@@ -14,6 +14,8 @@
     let ctx = null;
     let banner = null;
     let view = null;   // 最近一次 combat:sync：{ active, ac, acSet, revealAc }
+    let acTimer = null;
+    const AC_SYNC_DELAY_MS = 200;
 
     /**
      * @param {object} opts
@@ -33,10 +35,19 @@
         // 事件委托：banner 每次 sync 都重画，监听器挂在外层就不用反复绑
         banner.addEventListener('click', (e) => {
             if (e.target.closest('.combat-end')) ctx.socket.emit('combat:end');
-            if (e.target.closest('.combat-ac-set')) submitAc();
+        });
+        // 没有「设置」按钮：改完 AC 停 0.2 秒自动同步给玩家
+        banner.addEventListener('input', (e) => {
+            if (!e.target.classList.contains('combat-ac-input')) return;
+            clearTimeout(acTimer);
+            acTimer = setTimeout(submitAc, AC_SYNC_DELAY_MS);
         });
         banner.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && e.target.classList.contains('combat-ac-input')) submitAc();
+            if (e.key === 'Enter' && e.target.classList.contains('combat-ac-input')) e.target.blur();
+        });
+        // 输入期间 render() 会跳过重画，失焦后补画一次（期间可能有别的变化，比如语音改了 AC）
+        banner.addEventListener('focusout', (e) => {
+            if (e.target.classList.contains('combat-ac-input')) setTimeout(render, 0);
         });
         banner.addEventListener('change', (e) => {
             if (e.target.classList.contains('combat-reveal')) {
@@ -50,9 +61,9 @@
     function submitAc() {
         const input = banner.querySelector('.combat-ac-input');
         const ac = parseInt(input && input.value, 10);
-        // 先失焦：render() 遇到正在输入的框会跳过重画，不失焦的话「让玩家知道」开关出不来
-        if (input) input.blur();
-        if (Number.isInteger(ac)) ctx.socket.emit('combat:setAc', { ac });
+        // 清空输入框不算修改；数值和现在一样也不发
+        if (!Number.isInteger(ac) || (view && ac === view.ac)) return;
+        ctx.socket.emit('combat:setAc', { ac });
     }
 
     /**
@@ -85,23 +96,20 @@
         banner.className = 'combat-banner';
         let body;
         if (ctx.isDM) {
+            // ⚔️ 战斗中 AC[  ] ☐告知玩家 ✕ ——还没设 AC 时输入框闪烁提醒
             const needAc = view.ac === null;
             body =
-                `<span class="combat-ac-wrap${needAc ? ' need' : ''}">` +
-                    (needAc ? '请设置怪物 AC' : '怪物 AC') +
-                    `<input type="number" class="combat-ac-input" min="1" max="40" ` +
-                        `value="${needAc ? '' : esc(String(view.ac))}" placeholder="AC">` +
-                    '<button type="button" class="combat-ac-set">设置</button>' +
+                '<span class="combat-ac-wrap">AC' +
+                    `<input type="number" class="combat-ac-input${needAc ? ' need' : ''}" min="1" max="40" ` +
+                        `value="${needAc ? '' : esc(String(view.ac))}" placeholder="?">` +
                 '</span>' +
-                (needAc ? '' :
-                    '<label class="combat-reveal-wrap">' +
-                        `<input type="checkbox" class="combat-reveal"${view.revealAc ? ' checked' : ''}>` +
-                        '让玩家知道怪物AC</label>') +
+                '<label class="combat-reveal-wrap">' +
+                    `<input type="checkbox" class="combat-reveal"${view.revealAc ? ' checked' : ''}>` +
+                    '告知玩家</label>' +
                 '<button type="button" class="combat-end" title="结束战斗">✕</button>';
         } else {
-            const acText = view.ac !== null ? `怪物 AC ${esc(String(view.ac))}`
-                : (view.acSet ? '怪物 AC 未公开' : '');
-            body = acText ? `<span class="combat-ac-wrap">${acText}</span>` : '';
+            // 玩家：公开了才显示「AC 15」，没公开就只有「⚔️ 战斗中」
+            body = view.ac !== null ? `<span class="combat-ac-wrap">AC ${esc(String(view.ac))}</span>` : '';
         }
         banner.innerHTML = '<span class="combat-title">⚔️ 战斗中</span>' + body;
     }
