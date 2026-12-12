@@ -14,18 +14,23 @@ Copyright (c) 2026 Mingwei Yan. All rights reserved. No unauthorized commercial 
 ## File Structure
 ```
 coc_app/
-├── server.js              # Main server, Socket.IO events
+├── server.js              # 入口：起 HTTP / Socket.IO，装配 lib/ 各模块（只做接线，约 100 行）
 ├── package.json           # Dependencies: express, socket.io, ws（ASR WebSocket）, nodemon
-├── nodemon.json           # Watch config: watches server.js/lib/public, ignores data/
+├── nodemon.json           # Watch config: watches server.js/lib/public/shared, ignores data/
 ├── .env.example           # Key 占位（DEEPSEEK_API_KEY / ASR_API_KEY），真实值在 .env
 ├── lib/
 │   ├── config.js          # 环境变量与数据文件路径的唯一出处（PORT / FILES / DEEPSEEK / ASR / PROTECTED_CHARACTERS / DISCONNECT_GRACE_MS）
 │   ├── store.js           # 数据文件读写的唯一实现：原子写（临时文件 + rename）、500ms 防抖写、退出前 flushPending
 │   ├── deepseek.js        # DeepSeek chat completions 的唯一调用点 chat(cfg, {system, user, ...})；prompt 与解析归调用方
+│   ├── session/index.js   # 谁在房间里：join（DM 密码 / 只能一个 DM）、selectColor、掉线宽限期与接管、player:leave、在线名单、ui_prefs（画笔色 + 窗口布局）
+│   ├── chat/index.js      # 聊天（公开 / 私聊）、手动掷骰 dice:roll、骰子 reaction、最近 100 条历史与按人过滤（historyFor）
+│   ├── notes/index.js     # 共享笔记 + 登场人物表
+│   ├── world/index.js     # 地图资产、放置地图、棋子 / NPC、画笔 / 矩形、迷雾、服务端撤销重做
 │   ├── characters/
+│   │   ├── index.js           # 角色卡 character:*（列表 / 加载 / 保存 / 改血量 / 删除 / AI 总结），受保护的卡在这里拦
 │   │   ├── summary.js         # 角色卡 AI 一句话总结：characterFingerprint、generateCharacterSummary(card, cfg)
 │   │   └── summary-prompt.txt # 它的 system prompt
-│   └── voice-roll/        # 语音掷骰（服务端）。对 server.js 只暴露 registerVoiceRollHandlers
+│   └── voice-roll/        # 语音掷骰（服务端）。对 server.js 只暴露 createVoiceRoll(deps).register(socket, {getPlayer})
 │       ├── index.js           # 唯一入口：voice:* 事件、pendingIntents 待确认表
 │       ├── vocab.js           # 属性/技能/别名/ASR 错字/热词的单一数据源
 │       ├── intent.js          # parseRollIntent 规则匹配 + validateIntent 严格校验
@@ -85,7 +90,7 @@ coc_app/
 - Event-driven via Socket.IO with `namespace:action` pattern (e.g., `placedMap:add`, `token:move`)
 - Role-based: DM vs Player, DM password is `12138`
 - **Konva VTT model**: map canvas is a shared Konva.Stage world; all objects (maps, tokens, NPCs, drawings) use grid coordinates (`gridX/gridY`, 1 grid = 50px at zoom=1)
-- Game state lives in memory (`gameState` object in server.js), persisted to files for characters, character notes, shared notes, chat history, map assets, and world state
+- **服务端按功能分模块**：每个功能是 `lib/<功能>/index.js`，导出 `createX(依赖)`，返回 `{ register(socket, { getPlayer }), ...对外的查询函数 }`。`server.js` 启动时把每个模块创建一次、每个新连接调一遍 `register`。状态归各模块自己（内存里），落盘统一走 `lib/store.js`。模块之间要的东西（取身份、取角色卡、往聊天历史里写、joinSuccess 拼状态）一律由 `server.js` 以函数注入，**模块绝不 `require('../../server')`**，也不互相 require。新加功能照这个样子写
 - All CSS and JS are inline in HTML files — **有意的例外**：较大的功能各自独立成文件——语音掷骰 `public/voice-roll/`、前情提要 `public/recap/`、战斗轮 `public/combat/`（`game.html` 已 6000+ 行），由 `game.html` 用 `<link>` / `<script src>` 引入，依赖通过 `VoiceRoll.init(...)` / `Recap.init(...)` / `Combat.init(...)` 显式传入
 - **Fullscreen-map shell**: there is no sidebar or tab bar. The Konva map fills the viewport (`#viewport` is `position: fixed; inset: 0`) and every other surface is a frosted `.float-panel` summoned from a liquid wall button (`.rail-btn` in `#left-rail` / `#right-rail`, plus `#chat-rail-btn` in `#bottom-bar`). Hovering a wall button for `OPEN_DELAY` (350ms) opens its panel transiently — a passing cursor triggers nothing. Leaving closes it after `HIDE_DELAY` (300ms) — enough to cross the gap from button into the panel, which keeps it open. There is no pin button: a panel becomes **pinned** when the user clicks its wall button, interacts with anything inside it (`mousedown` / `focusin`), or drags it; it is **unpinned** by the panel's ✕ or by clicking the same wall button again. A transiently-opened panel is placed by `findFreeSpot()` so it avoids already-pinned panels; a pinned panel always returns to its exact saved coordinates
 - **Independent viewport**: every client controls their own zoom/pan on the Konva stage; transforms are not broadcast
@@ -150,20 +155,25 @@ coc_app/
 
 ## Data Models
 
-### gameState (server.js)
+### 服务端状态（各模块各管一份，下面按模块列在一起）
 ```javascript
 {
+  // lib/session
   dm: { socketId, name },
-  players: Map<socketId, { name, color, role }>,
+  players: Map<socketId, { name, color, role, online, disconnectedAt? }>,
+  // lib/notes
   notes: "string",
   characterNotes: [{ name, info }],
+  // lib/chat
   chatHistory: [{ type: 'chat'|'dice', name, role, ..., to?, toRole?, timestamp }],  // max 100, FIFO; `to` marks a private message
   // 所有 dice 条目带 { id, reactions?: { emoji: [name...] } }；战斗中命中投还带 hitCheck: { hit, ac, acHidden }
   // 语音掷骰的 dice 条目额外带 { kept, advantage, label, source: 'voice' }
   // 命中投还带 { modifierParts: [{name, value, note}], transcript, intentSource: 'rule'|'llm' }
   //           以及 damage: null | { rolled: false, note } | { rolled: true, label, expr, rolls, parts, modifier, total, crit, ... }
+  // lib/session
+  uiPrefs: { penColor, rectColor, layouts: { "<userName>": { "<panelId>": { ax, ox, ay, oy, w, h, pinned, x, y } } } },
+  // lib/world
   mapAssets: { "asset_xxx": { base64, originalWidth, originalHeight } },
-  uiPrefs: { penColor, rectColor, layouts: { "<userName>": { "<panelId>": { ax, ox, ay, oy, pinned, x, y } } } },
   world: {
     placedMaps: [{ id, assetId, gridX, gridY, gridWidth, isLocked, isBound }],
     tokens:     [{ id, color, gridX, gridY }],
@@ -249,7 +259,7 @@ npm test        # 语音掷骰用例 + socket 事件配对 + 冒烟测试（冒�
 - `data/` is **git-ignored**. Production (`NODE_ENV=production`) reads and writes the Render persistent disk at `/data` (paths in `lib/config.js` `FILES`); the repo's `data/` is only a local dev snapshot, so untracking it cannot affect deployed data. `map_assets.json` alone runs to tens of MB of Base64
 - Map images are Base64-encoded and can be large (50MB max buffer); stored in `data/map_assets.json`
 - 所有数据文件都经 `lib/store.js` 落盘，**一律原子写**（先写 `xxx.tmp` 再 rename），进程在写到一半时被杀也只会留下完整的旧文件——否则下次启动读到半个 JSON 会按空数据起来，再一保存就把旧数据覆盖了
-- 防抖 500ms 写：`world.json`、`chat_history.json`、`ui_prefs.json`、`recap.json`（`store.scheduleJson`，传取值函数，落盘那一刻再取——撤销会把 `gameState.world` 整个换掉）。立即写：`notes.txt`、`characters_notes.json`、`characters.json`、`map_assets.json`、`combat.json`（笔记和登场人物的防抖在客户端）
+- 防抖 500ms 写：`world.json`、`chat_history.json`、`ui_prefs.json`、`recap.json`（`store.scheduleJson`，传取值函数，落盘那一刻再取——撤销会把 `world` 整个换掉）。立即写：`notes.txt`、`characters_notes.json`、`characters.json`、`map_assets.json`、`combat.json`（笔记和登场人物的防抖在客户端）
 - `server.js` 收到 SIGTERM / SIGINT 时先 `store.flushPending()` 再退出：Render 每次部署都先发 SIGTERM，不刷会丢掉最后 500ms 内的改动（冒烟测试最后一步专门测这个）
 - Chat history retains last 100 entries total (chat messages + dice rolls), older entries dropped FIFO; system messages (joins/leaves) are NOT persisted
 - Private messages (`@` mentions) are visible to **sender + target only** — the DM is NOT an implicit observer of player-to-player whispers; `joinSuccess` filters `chatHistory` per user via `isChatEntryVisibleTo()`
