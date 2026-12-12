@@ -24,6 +24,8 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'coc-smoke-'));
 const serverLog = [];
 let server = null;
 let browser = null;
+let dm = null;   // DM 的页面
+let pl = null;   // 玩家的页面
 
 async function startServer() {
   const env = { ...process.env, PORT: String(PORT), DEEPSEEK_API_KEY: '', ASR_API_KEY: '' };
@@ -74,10 +76,86 @@ async function sendChat(page, text) {
   await input.press('Enter');
 }
 
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+const near = (a, b, tol = 2) => Math.abs(a - b) <= tol;
+
+async function box(page, sel) {
+  const b = await page.locator(sel).boundingBox();
+  assert(b, `${sel} 不可见`);
+  return b;
+}
+
+/** 收起所有浮动窗口（点 ✕），免得挡住画布。用 dispatchEvent：窗口之间互相压着时真点会点到上面那个 */
+async function closeAllPanels(page) {
+  const first = page.locator('.float-panel.show .close-btn').first();
+  for (let i = 0; i < 20 && await first.count(); i++) await first.dispatchEvent('click');
+  await page.waitForFunction(() => !document.querySelector('.float-panel.show'));
+}
+
+/** 把鼠标移到一块空白画布上（不在任何窗口、按钮上），用来测「移开后自动收起」 */
+async function moveAway(page) {
+  const p = await page.evaluate(() => {
+    const vw = innerWidth, vh = innerHeight;
+    const cands = [[vw / 2, 120], [vw - 260, vh / 2], [vw / 2, vh - 180], [vw / 2, vh / 2], [260, 120]];
+    const ok = ([x, y]) => document.elementFromPoint(x, y)?.closest('.konvajs-content');
+    const hit = cands.find(ok);
+    return hit && { x: hit[0], y: hit[1] };
+  });
+  assert(p, '找不到一块没被窗口挡住的空白画布');
+  await page.mouse.move(p.x, p.y, { steps: 3 });
+}
+
+/** 真实鼠标拖拽：按下 → 分几步挪过去 → 松开 */
+async function mouseDrag(page, from, to) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  await page.mouse.up();
+}
+
+/** 世界像素坐标 → 页面坐标（跟着当前的平移 / 缩放走） */
+function toScreen(page, wx, wy) {
+  return page.evaluate(([x, y]) => {
+    const r = konvaStage.container().getBoundingClientRect();
+    const s = konvaStage.scaleX();
+    return { x: r.left + konvaStage.x() + x * s, y: r.top + konvaStage.y() + y * s };
+  }, [wx, wy]);
+}
+
+/** 在画布上拖：先确认起点真的落在画布上，没被浮动窗口或工具条挡住 */
+async function dragOnCanvas(page, from, to) {
+  const onCanvas = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.konvajs-content'), from);
+  assert(onCanvas, `画布上的点 (${Math.round(from.x)}, ${Math.round(from.y)}) 被别的元素挡住了`);
+  await mouseDrag(page, from, to);
+}
+
+/** 唯一那张放置地图上某个比例位置的页面坐标（fx/fy 是 0~1） */
+async function mapPoint(page, fx, fy) {
+  const b = await page.evaluate(() => {
+    const n = [...placedMapNodes.values()][0];
+    return { x: n.x(), y: n.y(), w: n.width(), h: n.height() };
+  });
+  return toScreen(page, b.x + b.w * fx, b.y + b.h * fy);
+}
+
+/** 让鼠标「进入」地图，触发四角控件显示（Konva 要先有一次移出再移入才发 mouseenter） */
+async function hoverMap(page) {
+  await page.mouse.move(5, 450);
+  const p = await mapPoint(page, 0.15, 0.8);
+  await page.mouse.move(p.x, p.y, { steps: 3 });
+}
+
+const playerMap = () => pl.evaluate(() => placedMapsData[0] && { ...placedMapsData[0] });
+const playerToken = () => pl.evaluate(() => ({ ...worldTokensData.find(t => t.color === 'orange') }));
+const playerRect = () => pl.evaluate(() => worldRectsData[0] && { ...worldRectsData[0] });
+const readUiPrefs = () => JSON.parse(readData('ui_prefs.json') || '{}');
+
 async function main() {
   await startServer();
   browser = await chromium.launch({ channel: 'chrome' });
-  let dm, pl;
 
   const steps = [
     ['DM 和玩家加入，玩家选色后 DM 的名单里看得到', async () => {
@@ -124,6 +202,241 @@ async function main() {
       await dm.click('#combat-rail-btn');
       await pl.waitForFunction(() => !document.getElementById('panel-chat').classList.contains('in-combat'));
     }],
+    // ---------- 浮动窗口（都在 DM 页面上测） ----------
+    ['浮动窗口：悬浮 350ms 才展开（不固定），移开后自动收起', async () => {
+      await closeAllPanels(dm);
+      await dm.hover('[data-panel="panel-notes"]');
+      await dm.waitForTimeout(150);
+      assert(!(await dm.evaluate(() => panelEl('panel-notes').classList.contains('show'))), '悬浮不到 350ms 就弹出来了');
+      await dm.waitForSelector('#panel-notes.show');
+      assert(!(await dm.evaluate(() => isPinned('panel-notes'))), '悬浮展开的窗口不该被固定');
+      await moveAway(dm);
+      await dm.waitForFunction(() => !panelEl('panel-notes').classList.contains('show'));
+    }],
+    ['浮动窗口：点按钮固定；临时展开的窗口避开已固定的窗口', async () => {
+      // 「玩家」和「NPC」的按钮上下挨着，默认位置会叠在一起，得靠 findFreeSpot 让开。
+      // （笔记和前情太大，1400×900 里本来就排不开，代码按设计退回原位，不能拿来测）
+      await dm.click('[data-panel="panel-players"]');
+      await dm.waitForFunction(() => isPinned('panel-players') && panelEl('panel-players').classList.contains('show'));
+      await dm.hover('[data-panel="panel-npcs"]');
+      await dm.waitForSelector('#panel-npcs.show');
+      const a = await box(dm, '#panel-players');
+      const b = await box(dm, '#panel-npcs');
+      const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+      assert(!overlap, `临时展开的「NPC」压在了已固定的「玩家」上：玩家 ${JSON.stringify(a)}，NPC ${JSON.stringify(b)}`);
+      await moveAway(dm);
+      await dm.waitForFunction(() => !panelEl('panel-npcs').classList.contains('show'));
+      assert(await dm.evaluate(() => panelEl('panel-players').classList.contains('show')), '固定的窗口不该跟着收起');
+      await closeAllPanels(dm);
+    }],
+    ['浮动窗口：拖标题栏换位置，按用户名落盘，刷新后回到原位且仍固定', async () => {
+      await dm.click('[data-panel="panel-notes"]');
+      await dm.waitForFunction(() => isPinned('panel-notes') && panelEl('panel-notes').classList.contains('show'));
+      const before = await box(dm, '#panel-notes');
+      const h = await box(dm, '#panel-notes .float-panel-header');
+      const from = { x: h.x + 40, y: h.y + h.height / 2 };
+      await mouseDrag(dm, from, { x: from.x + 150, y: from.y + 60 });
+      const after = await box(dm, '#panel-notes');
+      assert(near(after.x, before.x + 150) && near(after.y, before.y + 60), `拖动后位置不对：${JSON.stringify(after)}`);
+      await waitFor(() => {
+        const e = readUiPrefs().layouts?.[DM]?.['panel-notes'];
+        return e && e.pinned === true && e.ax && Number.isFinite(e.ox);
+      }, 'ui_prefs.json 里记下笔记窗口的锚点和固定状态');
+      await dm.reload();
+      await dm.waitForFunction(() => hasJoined === true);
+      await dm.waitForSelector('#panel-notes.show');
+      const restored = await box(dm, '#panel-notes');
+      assert(near(restored.x, after.x) && near(restored.y, after.y), `刷新后位置变了：${JSON.stringify(restored)} vs ${JSON.stringify(after)}`);
+    }],
+    ['浮动窗口：拉边缩放受上下限约束，尺寸落盘，刷新后还原', async () => {
+      const before = await box(dm, '#panel-notes');
+      const e = await box(dm, '#panel-notes .float-panel-resizer.e');
+      const ePt = { x: e.x + e.width / 2, y: e.y + e.height / 2 };
+      await mouseDrag(dm, ePt, { x: ePt.x + 120, y: ePt.y });
+      const wider = await box(dm, '#panel-notes');
+      assert(near(wider.width, before.width + 120), `往右拉 120px 后宽度 ${wider.width}，原来 ${before.width}`);
+      assert(near(wider.x, before.x), '拉右边时左边不该动');
+      // 左边往右猛拉，宽度应该停在笔记窗口的下限 460，右边不动
+      const w = await box(dm, '#panel-notes .float-panel-resizer.w');
+      const wPt = { x: w.x + w.width / 2, y: w.y + w.height / 2 };
+      await mouseDrag(dm, wPt, { x: wPt.x + 2000, y: wPt.y });
+      const narrow = await box(dm, '#panel-notes');
+      assert(near(narrow.width, 460), `宽度没停在下限 460：${narrow.width}`);
+      assert(near(narrow.x + narrow.width, wider.x + wider.width), '拉左边时右边不该动');
+      await waitFor(() => readUiPrefs().layouts?.[DM]?.['panel-notes']?.w === 460, 'ui_prefs.json 记下宽度 460');
+      await dm.reload();
+      await dm.waitForFunction(() => hasJoined === true);
+      await dm.waitForSelector('#panel-notes.show');
+      const restored = await box(dm, '#panel-notes');
+      assert(near(restored.width, 460) && near(restored.x, narrow.x), `刷新后尺寸/位置不对：${JSON.stringify(restored)}`);
+    }],
+    ['浮动窗口：视口变窄（等同浏览器缩放）后按贴边锚点还原，不被夹到边上', async () => {
+      // 拖到右半边，离右边 100px，锚点变成「贴右」
+      const b = await box(dm, '#panel-notes');
+      const h = await box(dm, '#panel-notes .float-panel-header');
+      const vw = dm.viewportSize().width;
+      const dx = (vw - 100 - b.width) - b.x;
+      const from = { x: h.x + 40, y: h.y + h.height / 2 };
+      await mouseDrag(dm, from, { x: from.x + dx, y: from.y });
+      await waitFor(() => readUiPrefs().layouts?.[DM]?.['panel-notes']?.ax === 'right', '锚点变成贴右');
+      await dm.setViewportSize({ width: 1100, height: 900 });
+      await dm.waitForTimeout(200);
+      const after = await box(dm, '#panel-notes');
+      assert(near(1100 - (after.x + after.width), 100), `视口变窄后离右边 ${1100 - (after.x + after.width)}px，应该还是 100`);
+      await dm.setViewportSize({ width: 1400, height: 900 });
+      await dm.waitForTimeout(200);
+      const back = await box(dm, '#panel-notes');
+      assert(near(back.x, b.x + dx), '视口恢复后没有回到原位');
+    }],
+    ['浮动窗口：✕ 取消固定并收起；再点一次按钮也能取消固定', async () => {
+      await dm.locator('#panel-notes .close-btn').click();
+      await dm.waitForFunction(() => !isPinned('panel-notes') && !panelEl('panel-notes').classList.contains('show'));
+      await dm.click('[data-panel="panel-notes"]');
+      await dm.waitForFunction(() => isPinned('panel-notes'));
+      await dm.click('[data-panel="panel-notes"]');
+      await dm.waitForFunction(() => !isPinned('panel-notes') && !panelEl('panel-notes').classList.contains('show'));
+      await closeAllPanels(dm);
+      await closeAllPanels(pl);
+    }],
+
+    // ---------- 画布：棋子、画笔、橡皮、撤销重做 ----------
+    ['玩家拖动自己的棋子，松手吸附到格子，DM 看到新位置并落盘', async () => {
+      const t = await playerToken();
+      const from = await toScreen(pl, (t.gridX + 0.5) * 50, (t.gridY + 0.5) * 50);
+      const to = await toScreen(pl, (t.gridX + 2.6) * 50, (t.gridY + 0.4) * 50);   // 故意不对齐，验证吸附
+      await dragOnCanvas(pl, from, to);
+      await dm.waitForFunction(([x, y]) => worldTokensData.some(k => k.color === 'orange' && k.gridX === x && k.gridY === y),
+        [t.gridX + 2, t.gridY]);
+      await waitFor(() => JSON.parse(readData('world.json') || '{}').tokens?.some(k => k.color === 'orange' && k.gridX === t.gridX + 2),
+        'world.json 写入棋子新位置');
+    }],
+    ['DM 画笔和矩形：玩家看到同一笔画和矩形，并落盘', async () => {
+      const t = await playerToken();
+      await dm.click('#btn-pen');
+      await dragOnCanvas(dm, await toScreen(dm, (t.gridX - 4) * 50, (t.gridY - 2) * 50),
+                             await toScreen(dm, (t.gridX - 1) * 50, (t.gridY - 2) * 50));
+      await dm.click('#btn-rect');
+      await dragOnCanvas(dm, await toScreen(dm, (t.gridX + 3) * 50, (t.gridY - 3) * 50),
+                             await toScreen(dm, (t.gridX + 5) * 50, (t.gridY - 1) * 50));
+      await pl.waitForFunction(() => worldDrawingsData.length === 1 && worldRectsData.length === 1 &&
+        worldDrawingNodes.size === 1 && worldRectNodes.size === 1);
+      await waitFor(() => {
+        const w = JSON.parse(readData('world.json') || '{}');
+        return w.freeDrawings?.length === 1 && w.rects?.length === 1;
+      }, 'world.json 写入笔画和矩形');
+    }],
+    ['DM 橡皮擦掉笔画，玩家那边也没了', async () => {
+      const t = await playerToken();
+      await dm.click('#btn-eraser');
+      const p = await toScreen(dm, (t.gridX - 2.5) * 50, (t.gridY - 2) * 50);
+      await dragOnCanvas(dm, p, { x: p.x + 4, y: p.y });
+      await pl.waitForFunction(() => worldDrawingsData.length === 0 && worldDrawingNodes.size === 0 && worldRectsData.length === 1);
+    }],
+    ['撤销 / 重做（Ctrl+Z / Ctrl+Shift+Z）：笔画回来、再消失、再回来', async () => {
+      await dm.keyboard.press('Control+z');
+      await pl.waitForFunction(() => worldDrawingsData.length === 1 && worldDrawingNodes.size === 1);
+      await dm.keyboard.press('Control+Shift+Z');
+      await pl.waitForFunction(() => worldDrawingsData.length === 0 && worldDrawingNodes.size === 0);
+      await dm.keyboard.press('Control+z');
+      await pl.waitForFunction(() => worldDrawingsData.length === 1 && worldDrawingNodes.size === 1);
+      await dm.click('#btn-move');
+    }],
+
+    // ---------- 地图：上传、拖动（带着里面的东西走）、四角控件 ----------
+    ['DM 上传地图：放在视口中央，玩家也加载出来，棋子 / 笔画 / 矩形都在地图范围内', async () => {
+      const dataUrl = await dm.evaluate(() => {
+        const c = document.createElement('canvas');
+        c.width = 400; c.height = 200;
+        const g = c.getContext('2d');
+        g.fillStyle = '#556b2f';
+        g.fillRect(0, 0, 400, 200);
+        return c.toDataURL('image/png');
+      });
+      await dm.setInputFiles('#world-file-input', {
+        name: 'smoke-map.png', mimeType: 'image/png', buffer: Buffer.from(dataUrl.split(',')[1], 'base64')
+      });
+      await pl.waitForFunction(() => placedMapsData.length === 1 && placedMapNodes.size === 1);
+      await dm.waitForFunction(() => placedMapNodes.size === 1);
+      const wrapped = await dm.evaluate(() => {
+        const w = getWrappedObjects(placedMapsData[0]);
+        return { tokens: w.tokens.length, drawings: w.freeDrawings.length, rects: w.rects.length };
+      });
+      assert(wrapped.tokens === 1 && wrapped.drawings === 1 && wrapped.rects === 1,
+        `地图没把棋子/笔画/矩形包进去：${JSON.stringify(wrapped)}`);
+      await waitFor(() => readData('map_assets.json').length > 100, 'map_assets.json 写入');
+    }],
+    ['拖动地图（粘滞开）：棋子、矩形、笔画跟着平移同样的格数', async () => {
+      const m0 = await playerMap(), t0 = await playerToken(), r0 = await playerRect();
+      const p0 = await pl.evaluate(() => worldDrawingsData[0].points.slice(0, 2));
+      const from = await mapPoint(dm, 0.15, 0.8);
+      await dragOnCanvas(dm, from, { x: from.x + 100, y: from.y + 50 });
+      await pl.waitForFunction(x => placedMapsData[0].gridX !== x, m0.gridX);
+      const m1 = await playerMap(), dgx = m1.gridX - m0.gridX, dgy = m1.gridY - m0.gridY;
+      assert(dgx !== 0 && dgy !== 0, `地图位移不对：${dgx}, ${dgy}`);
+      await pl.waitForFunction(([x, y]) => {
+        const t = worldTokensData.find(k => k.color === 'orange');
+        return t.gridX === x && t.gridY === y;
+      }, [t0.gridX + dgx, t0.gridY + dgy]);
+      const r1 = await playerRect();
+      assert(r1.gridX === r0.gridX + dgx && r1.gridY === r0.gridY + dgy, '矩形没跟着地图走');
+      const p1 = await pl.evaluate(() => worldDrawingsData[0].points.slice(0, 2));
+      assert(near(p1[0], p0[0] + dgx * 50, 0.01) && near(p1[1], p0[1] + dgy * 50, 0.01), '笔画没跟着地图走');
+    }],
+    ['左下角粘滞：关掉后拖地图，棋子留在原地；再打开', async () => {
+      await hoverMap(dm);
+      await dm.locator('.placed-map-bind').click();
+      await pl.waitForFunction(() => placedMapsData[0].isBound === false);
+      const m0 = await playerMap(), t0 = await playerToken();
+      // 往左拖回来：上一步往右挪过，再往右地图会顶到右侧按钮栏底下，缩放手柄就点不到了
+      const from = await mapPoint(dm, 0.15, 0.8);
+      await dragOnCanvas(dm, from, { x: from.x - 100, y: from.y });
+      await pl.waitForFunction(x => placedMapsData[0].gridX !== x, m0.gridX);
+      const t1 = await playerToken();
+      assert(t1.gridX === t0.gridX && t1.gridY === t0.gridY, '粘滞关掉了棋子还跟着地图走');
+      await hoverMap(dm);
+      await dm.locator('.placed-map-bind').click();
+      await pl.waitForFunction(() => placedMapsData[0].isBound === true);
+    }],
+    ['右下角缩放手柄：往右拖，地图变宽并吸附到整数格', async () => {
+      const m0 = await playerMap();
+      await hoverMap(dm);
+      const hb = await box(dm, '.placed-map-resize');
+      const topmost = await dm.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, { x: hb.x + hb.width / 2, y: hb.y + hb.height / 2 });
+      assert(topmost === 'placed-map-resize', `缩放手柄被挡住了，最上层是 ${topmost}`);
+      await mouseDrag(dm, { x: hb.x + hb.width / 2, y: hb.y + hb.height / 2 },
+                          { x: hb.x + hb.width / 2 + 120, y: hb.y + hb.height / 2 });
+      await pl.waitForFunction(w => placedMapsData[0].gridWidth > w, m0.gridWidth);
+      const m1 = await playerMap();
+      assert(Number.isInteger(m1.gridWidth), `缩放后格宽不是整数：${m1.gridWidth}`);
+    }],
+    ['左上角锁定：锁住后删除和缩放按钮隐藏、拖不动；再解锁', async () => {
+      await hoverMap(dm);
+      await dm.locator('.placed-map-lock').click();
+      await pl.waitForFunction(() => placedMapsData[0].isLocked === true);
+      await hoverMap(dm);
+      assert(await dm.locator('.placed-map-lock').isVisible(), '锁定按钮应该还在');
+      assert(await dm.locator('.placed-map-delete').isHidden(), '锁定后删除按钮应该隐藏');
+      assert(await dm.locator('.placed-map-resize').isHidden(), '锁定后缩放手柄应该隐藏');
+      const m0 = await playerMap();
+      const from = await mapPoint(dm, 0.15, 0.8);
+      await mouseDrag(dm, from, { x: from.x + 100, y: from.y + 50 });
+      await pl.waitForTimeout(500);
+      const m1 = await playerMap();
+      assert(m1.gridX === m0.gridX && m1.gridY === m0.gridY, '锁定的地图被拖动了');
+      await hoverMap(dm);
+      await dm.locator('.placed-map-lock').click();
+      await pl.waitForFunction(() => placedMapsData[0].isLocked === false);
+    }],
+    ['右上角删除，再撤销：地图消失后完整回来', async () => {
+      await hoverMap(dm);
+      await dm.locator('.placed-map-delete').click();
+      await pl.waitForFunction(() => placedMapsData.length === 0 && placedMapNodes.size === 0);
+      await dm.waitForFunction(() => placedMapsData.length === 0 && placedMapNodes.size === 0);
+      await dm.keyboard.press('Control+z');
+      await pl.waitForFunction(() => placedMapsData.length === 1 && placedMapNodes.size === 1);
+      await dm.waitForFunction(() => placedMapsData.length === 1 && placedMapNodes.size === 1);
+    }],
+
     ['两个页面都没有未捕获的 JS 异常', async () => {
       const errs = [...dm.errors.map(e => `DM: ${e}`), ...pl.errors.map(e => `玩家: ${e}`)];
       if (errs.length) throw new Error(errs.join('\n'));
@@ -135,7 +448,9 @@ async function main() {
       await fn();
       console.log(`✓ ${name}`);
     } catch (err) {
-      console.error(`✗ ${name}\n  ${err.message.split('\n').join('\n  ')}`);
+      // playwright 的超时报错不说是哪一句在等，补上本文件里的行号
+      const where = (err.stack || '').split('\n').find(l => l.includes('smoke.js:') && !l.includes('at assert '))?.trim() || '';
+      console.error(`✗ ${name}\n  ${err.message.split('\n').join('\n  ')}\n  ${where}`);
       console.error('--- 服务端输出（最后 20 行）---\n' + serverLog.join('').split('\n').slice(-20).join('\n'));
       process.exitCode = 1;
       return;

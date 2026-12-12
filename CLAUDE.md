@@ -56,7 +56,8 @@ coc_app/
 │   ├── test-voice-intent.js   # 离线跑语音掷骰纯函数的用例表
 │   ├── check-socket-events.js # 静态扫出所有 socket 事件，查「有人发没人收」并和基准比对
 │   ├── socket-events.baseline.json # ↑ 的基准；有意增删事件后跑 --update 重写
-│   └── smoke.js               # 冒烟测试：独立端口 + 临时空数据 + 本机 Chrome，DM 和玩家走一遍核心往返
+│   └── smoke.js               # 冒烟测试：独立端口 + 临时空数据 + 本机 Chrome，DM 和玩家走一遍核心往返——聊天 / 掷骰 / reaction / 笔记 / 战斗轮、
+│                              #   浮动窗口（悬浮展开、固定、避让、拖动与缩放落盘、视口变化按锚点还原）、棋子拖动、画笔 / 矩形 / 橡皮、撤销重做、地图上传与拖动联动和四角控件
 ├── data/
 │   ├── characters.json        # Character card data (name-keyed object)
 │   ├── characters_notes.json  # Character records table [{name, info}]
