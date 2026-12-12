@@ -73,7 +73,7 @@ coc_app/
 - Role-based: DM vs Player, DM password is `12138`
 - **Konva VTT model**: map canvas is a shared Konva.Stage world; all objects (maps, tokens, NPCs, drawings) use grid coordinates (`gridX/gridY`, 1 grid = 50px at zoom=1)
 - Game state lives in memory (`gameState` object in server.js), persisted to files for characters, character notes, shared notes, chat history, map assets, and world state
-- All CSS and JS are inline in HTML files — **一个有意的例外**：语音掷骰的前端在 `public/voice-roll/*.{js,css}`（功能较大，且 `game.html` 已 5600 行），由 `game.html` 用 `<link>` / `<script src>` 引入，依赖通过 `VoiceRoll.init(...)` 显式传入
+- All CSS and JS are inline in HTML files — **有意的例外**：较大的功能各自独立成文件——语音掷骰 `public/voice-roll/`、前情提要 `public/recap/`、战斗轮 `public/combat/`（`game.html` 已 6000+ 行），由 `game.html` 用 `<link>` / `<script src>` 引入，依赖通过 `VoiceRoll.init(...)` / `Recap.init(...)` / `Combat.init(...)` 显式传入
 - **Fullscreen-map shell**: there is no sidebar or tab bar. The Konva map fills the viewport (`#viewport` is `position: fixed; inset: 0`) and every other surface is a frosted `.float-panel` summoned from a liquid wall button (`.rail-btn` in `#left-rail` / `#right-rail`, plus `#chat-rail-btn` in `#bottom-bar`). Hovering a wall button for `OPEN_DELAY` (350ms) opens its panel transiently — a passing cursor triggers nothing. Leaving closes it after `HIDE_DELAY` (300ms) — enough to cross the gap from button into the panel, which keeps it open. There is no pin button: a panel becomes **pinned** when the user clicks its wall button, interacts with anything inside it (`mousedown` / `focusin`), or drags it; it is **unpinned** by the panel's ✕ or by clicking the same wall button again. A transiently-opened panel is placed by `findFreeSpot()` so it avoids already-pinned panels; a pinned panel always returns to its exact saved coordinates
 - **Independent viewport**: every client controls their own zoom/pan on the Konva stage; transforms are not broadcast
 - **World authority**: server holds canonical `world` object; all mutations go through socket events with DM guard; undo/redo stack maintained server-side (20 entries, memory only)
@@ -123,9 +123,10 @@ coc_app/
 | `characterNotes:sync` | Broadcasts updated character records |
 | `roster:sync` | Broadcasts online roster `[{ name, role, color, online }]` (join / color pick / disconnect / grace expiry) |
 | `chat:message` | Chat payload; carries `to` + `toRole` when private (sent only to sender + target) |
+| `dice:result` | 掷骰结果（手打与语音同一事件），带 `id`；战斗中的命中投带 `hitCheck`，AC 未公开时按身份逐个 socket 发（玩家那份 `ac` 为 null） |
 | `chat:error` | Private-message failure sent back to sender only (offline target / self-whisper) |
 | `chat:notice` | Sender-only hint that the whisper target is mid-grace and will receive it on reconnect |
-| `voice:intent` | 语音掷骰的识别结果预览，**只发给说话者**：`{ intentId, transcript, intent, label, expr, modifier, damage, source, confidence, autoConfirm }` |
+| `voice:intent` | 语音掷骰的识别结果预览，**只发给说话者**：`{ intentId, transcript, intent, label, expr, modifier, damage, source, confidence, autoConfirm }`；符具攻击时 `damage.supernaturalGuess` 表示要预勾「对抗超自然生物」 |
 | `voice:partial` | 录音中的实时转写，只发给说话者 |
 | `voice:error` | 语音掷骰的中文错误提示，只发给说话者（没听清是哪项豁免 / 没听懂 / 未找到同名角色卡 / 说太快了） |
 | `combat:sync` | 战斗轮状态 `{ active, ac, acSet, revealAc }`，**按身份逐个 socket 发**：AC 未公开时玩家拿到的 `ac` 是 null |
@@ -144,6 +145,7 @@ coc_app/
   notes: "string",
   characterNotes: [{ name, info }],
   chatHistory: [{ type: 'chat'|'dice', name, role, ..., to?, toRole?, timestamp }],  // max 100, FIFO; `to` marks a private message
+  // 所有 dice 条目带 { id, reactions?: { emoji: [name...] } }；战斗中命中投还带 hitCheck: { hit, ac, acHidden }
   // 语音掷骰的 dice 条目额外带 { kept, advantage, label, source: 'voice' }
   // 命中投还带 { modifierParts: [{name, value, note}], transcript, intentSource: 'rule'|'llm' }
   //           以及 damage: null | { rolled: false, note } | { rolled: true, label, expr, rolls, parts, modifier, total, crit, ... }
@@ -210,13 +212,13 @@ npm start       # Production server
 - 数值口径：角色卡 `attributes` 里存的**已经是调整值**，不要再做 `(score-10)/2`；属性检定/比拼用纯属性调整值不加熟练（本桌规则）；不熟练的技能照样加对应属性调整值，只是不加 PB
 - 掷骰在**服务端**用 `crypto.randomInt`（现有的 `dice:roll` 事件是直接信任客户端传来的 `result` 的，语音路径借机把掷骰收回服务端）。优势/劣势掷两次，`rolls` 存两颗、`kept` 存实际采用的那颗；`buildDiceCard` 的大成功/大失败按 `kept` 判断，**不能**把两颗骰子相加
 - 识别结果先以预览卡片给说话者本人看：高置信度 1.5 秒倒计时自动投（可取消），低置信度必须点一下。听错后投出去的骰子是公开的、收不回来。待确认意图存在 `pendingIntents`（内存、30 秒过期、只认发起的那个 socket、确认后立即删除，一条识别只能投一次）
-- **打字掷骰（聊天框 `@ai`）**：`@` 建议框里 `ai` 固定排在最后一项，选它插入 `@ai `，后面写要投什么（「@ai 带优势的隐匿」）。发送时 `sendChat` 分流到 `VoiceRoll.rollFromText()`，走的是**和语音完全同一条链路**（规则 → LLM 兜底 → 预览卡片 → 确认 → 服务端掷骰），只是不经过 ASR，因此**不需要 ASR key**；DM 和没有同名角色卡的人看不到这一项（`VoiceRoll.canRollFromText()`）。只认开头的 `@ai`——句中的 `@ai` 更可能是在跟人聊 AI，仍按普通聊天发送。服务端对文字入口有 1 秒冷却（规则判不出来时会调 LLM）
+- **打字掷骰（聊天框 `@ai`）**：`@` 建议框里 `ai` 固定排在最后一项，选它插入 `@ai `，后面写要投什么（「@ai 带优势的隐匿」）。发送时 `sendChat` 分流到 `VoiceRoll.rollFromText()`，走的是**和语音完全同一条链路**（规则 → LLM 兜底 → 预览卡片 → 确认 → 服务端掷骰），只是不经过 ASR，因此**不需要 ASR key**；没有同名角色卡的玩家看不到这一项（`VoiceRoll.canRollFromText()`）；DM 看得到，他的 `@ai` 是战斗轮口令（见下方「战斗轮」）。只认开头的 `@ai`——句中的 `@ai` 更可能是在跟人聊 AI，仍按普通聊天发送。服务端对文字入口有 1 秒冷却（规则判不出来时会调 LLM）
 - 结果条目的 `source` 区分输入方式：`'voice'`（说的）/ `'text'`（打的），卡片来源行据此写「识别自」或「来自输入」
 - `voice:text`（Client → Server）同时也是调试入口：浏览器控制台里 `VoiceRoll.debugText('带优势的隐匿')` 可跳过 ASR 直接喂文本。纯函数层另有 `node scripts/test-voice-intent.js` 跑用例表（它同时导出用例表，可以把同一份期望值灌进 `@ai` 通道做端到端比对）
 - LLM **调不通**（超时/网络断/接口报错）和「听懂了但判不出来」要分开报：前者回「AI 判定服务暂时不可用」，报成「没听懂」会让玩家以为是自己说得不清楚、白白重说好几遍
 - ASR（语音转文字）走阿里云 Model Studio 的实时识别 WebSocket，默认接入地址是国际站通用域名 `wss://dashscope-intl.aliyuncs.com/api-ws/v1/inference`——文档上写的是按 workspace 分的 `wss://{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com/…`，但通用地址实测可用且不需要 WorkspaceId；要换地域/账号用 `ASR_WS_URL` / `ASR_WORKSPACE_ID` / `ASR_REGION` 覆盖。模型 `ASR_MODEL`（线上用 `qwen-audio-3.1-asr-flash-streaming`），key 在 `ASR_API_KEY`，和 `DEEPSEEK_API_KEY` 一样**只存在于服务端**，浏览器永远不直连 ASR
 - 音频约定 **16kHz / PCM16 LE / 单声道**，前端 `pcm-worklet.js` 负责从设备采样率（通常 48kHz）降下来，每 100ms 一帧。`run-task` 里带 `input.context` 热词串（`ASR_CONTEXT_PROMPT`）——「豁免」「奥秘」「劣势」这些低频词不给上下文很容易写成同音错字，而「豁免」正是判豁免路径的硬规则依据
-- 麦克风按钮按住说话、松开发送；DM 隐藏，没有同名角色卡或服务端没配 ASR key（`joinSuccess` 的 `voiceRollEnabled`）时禁用。单次录音上限 8 秒（前端自动松手 + 服务端按字节数兜底），同一 socket 两次开录间隔 2 秒。`getUserMedia` 需要 HTTPS 或 localhost
+- 麦克风按钮按住说话、松开发送；DM 也有（说战斗轮口令），没有同名角色卡的玩家或服务端没配 ASR key（`joinSuccess` 的 `voiceRollEnabled`）时禁用。单次录音上限 8 秒（前端自动松手 + 服务端按字节数兜底），同一 socket 两次开录间隔 2 秒。`getUserMedia` 需要 HTTPS 或 localhost
 - **前情提要（recap）**：左侧第五个按钮「前情」。DM 点「开始录制」（点一下开始、再点一下结束，**不用按住**）口述之前的剧情，转写**不回显**给前端；结束后把「转写 + 人名对照表（`lib/recap/checklist.json`）+ 世界观背景（`lib/recap/world-background.txt`）+ 当前前情与人物」交给 DeepSeek，输出修订后的完整 `{ brief, people, changes }`。面板左 70% 正文、右 30% 重要人物表。实现全部在 `lib/recap/` 与 `public/recap/`，`server.js` / `game.html` 只做接线（`game.html` 里只有按钮和空的面板外壳）
 - 人名纠错两道：对照表同时作为 ASR 热词（`cfg.contextPrompt`，覆盖 `asr.js` 默认的掷骰黑话）和 DeepSeek 的纠错依据。对照表里没有、AI 认为重要的新名字 `known=false`，DM 视角标黄色「新」提醒核对写法；DM 改过这个名字后标记消失
 - 再次录制**不是追加**：DeepSeek 以当前内容为底稿，自己判断这次口述是续写、补细节、纠正还是删除，返回**修订后的完整**正文和人物表，服务端整份替换（不再合并，否则按口述删掉的会被加回来）。口述没涉及的部分要求原样保留 DM 的文字；`changes` 一句话说明改了什么，显示在 DM 的状态栏
@@ -238,7 +240,7 @@ npm start       # Production server
 - `@所有人` is a normal public broadcast (highlighted client-side), not a private message
 - Client keeps `rosterData` (from `roster:sync`) — it drives the `@` suggestion popup, avatar colors, and `@` highlighting; the chat is re-rendered from `chatLog` whenever the roster changes
 - Chat entries carry a `kind` (`chat` / `system` / `dice`) and render through `chatNodesFor(entry, prev)`, which needs the *previous* entry: consecutive messages from the same sender within `GROUP_WINDOW_MS` (5 min) are grouped (`.grouped` hides the repeated avatar and sender row), and a date change between two entries inserts a `.chat-day-divider` — which also breaks the group
-- Dice rolls render as a `.dice-card` (roller, expression, breakdown, total), not as a system message. A single d20 showing 20 or 1 gets the `crit` / `fumble` treatment. `dice:result` carries the same `timestamp` as its history entry so a live roll and a replayed one look identical
+- Dice rolls render as a `.dice-card` (roller, expression, breakdown, total), wrapped in a `.dice-wrap` together with its reaction row and picker, not as a system message. A single d20 showing 20 or 1 gets the `crit` / `fumble` treatment. `dice:result` carries the same `timestamp` as its history entry so a live roll and a replayed one look identical
 - `renderMessageHtml()` scans for `@mentions` and `http(s)` URLs in one pass, so the two can't cut each other apart. Only `http`/`https` are linkified; trailing sentence punctuation is pushed back out of the href. `escapeHtml()` is implemented via `textContent`, which does **not** escape quotes — anything going into an attribute must use `escapeAttr()`
 - New messages only auto-scroll when the user is already near the bottom (`isChatAtBottom()`); otherwise `#chat-jump-latest` appears instead of yanking them away from the history they were reading. Messages over `FOLD_CHARS` (420) render folded with a 展开/收起 toggle
 - A message is a **column**: the header (`.panel-sender`, and `.panel-private-tag` when private) sits above a `.panel-row` holding the avatar and the bubble, so the avatar is always level with the **bubble**, never with the name. Anything that renders above the bubble must live in that header and carry `margin-left: 36px` (avatar 28px + gap 8px) — `margin-right` for `.mine` — or it will both misalign and push the avatar up a line. `.panel-body` is `align-items: flex-start` (not the default `stretch`) so a short bubble hugs its text instead of being stretched to the sender row's width
