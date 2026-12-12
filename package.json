@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node --env-file-if-exists=.env server.js",
-    "dev": "nodemon --exec \"node --env-file-if-exists=.env\" server.js"
+    "dev": "nodemon --exec \"node --env-file-if-exists=.env\" server.js",
+    "test": "node scripts/test-voice-intent.js && node scripts/check-socket-events.js && node scripts/smoke.js"
   },
   "keywords": [],
   "author": "",

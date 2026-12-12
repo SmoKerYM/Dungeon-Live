@@ -1,5 +1,5 @@
 /**
- * 语音掷骰纯函数层的验证脚本：跑 plan-voice-roll.md §10 的用例表。
+ * 语音掷骰纯函数层的验证脚本：跑用例表（本文件就是语音掷骰期望值的唯一来源）。
  *
  * 负责：离线验证 parseRollIntent / computeRollModifier / buildRollLabel 三个纯函数。
  * 不负责：ASR、DeepSeek 兜底、socket 流程——这些要起服务器用 voice:text 事件测。

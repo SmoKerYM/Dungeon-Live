@@ -53,7 +53,10 @@ coc_app/
 │       ├── combat.js
 │       └── combat.css
 ├── scripts/
-│   └── test-voice-intent.js   # 离线跑语音掷骰纯函数的用例表（node scripts/test-voice-intent.js）
+│   ├── test-voice-intent.js   # 离线跑语音掷骰纯函数的用例表
+│   ├── check-socket-events.js # 静态扫出所有 socket 事件，查「有人发没人收」并和基准比对
+│   ├── socket-events.baseline.json # ↑ 的基准；有意增删事件后跑 --update 重写
+│   └── smoke.js               # 冒烟测试：独立端口 + 临时空数据 + 本机 Chrome，DM 和玩家走一遍核心往返
 ├── data/
 │   ├── characters.json        # Character card data (name-keyed object)
 │   ├── characters_notes.json  # Character records table [{name, info}]
@@ -183,6 +186,7 @@ coc_app/
 npm install     # Install dependencies
 npm run dev     # Development server (nodemon, http://localhost:3000)
 npm start       # Production server
+npm test        # 语音掷骰用例 + socket 事件配对 + 冒烟测试（冒烟需要本机装了 Google Chrome）
 ```
 
 ## Important Notes
@@ -197,7 +201,7 @@ npm start       # Production server
 - `proficientFor` 是按角色卡 `name` **精确匹配**的，所以 `characters.json` 里那几张 `禾易苇 6100块钱` 之类的卡拿不到符具熟练。斧头锤子撬棍铁管虽然按临时武器给熟练，伤害仍是钝器 2d6（不是临时武器的 2d4），所以它们没并进 `improvised` 类
 - **命中投的属性**：`melee`（棍棒、斧锤、临时武器）用力量，`ranged`（枪）用敏捷，`mental`（符具）取智力/感知/魅力最高的，`finesse`（刀匕首、飞刀、短剑细剑、**徒手**，以及没提武器时）取力量/敏捷中较高的、相等记为敏捷（本桌规则）。`buildAttackPlan(card, intent)` 一次算出属性、是否加熟练**和两者的理由**，调整值 / label / 卡片明细全都从它出，别各算一遍
 - **可观测性（用户硬性要求）**：命中投的卡片要让任何人只看这一张卡就能复核——明细行逐项写出数值和理由「15 + 3 敏捷（刀类·力敏取高）+ 2 熟练（刀类·默认熟练）= 20」，没加熟练也要显示「未加熟练（未提武器·默认不加）」；再加一行灰色小字「识别自：「原话」· 规则/AI」。对应字段是 `modifierParts`（每项带 `note`）、`transcript`、`intentSource`，和 `label` 一样必须同时走实时广播与历史回放
-- 明细行的排版（各段空一格、全角「）」后不留空格）在 `lib/voice-roll/dice.js` 的 `formatModifierBreakdown` 和 `game.html` 的 `buildDiceCard` 里**各有一份**（前端拿不到 `lib/`），改一边要改另一边；`scripts/test-voice-intent.js` 按方案 §10 的表逐字校验服务端那份
+- 明细行的排版（各段空一格、全角「）」后不留空格）在 `lib/voice-roll/dice.js` 的 `formatModifierBreakdown` 和 `game.html` 的 `buildDiceCard` 里**各有一份**（前端拿不到 `lib/`），改一边要改另一边；`scripts/test-voice-intent.js` 逐字校验服务端那份
 - **伤害骰跟在命中投后面自动投出**（用户 2026-09-26 定的本桌规则，全部写在 `vocab.js` 的 `DAMAGE_CLASSES` + `WEAPON_CLASSES.damage` 里）：刀具 2d8、钝器 2d6、徒手 1d8、业余器具（飞刀、临时武器）2d4、手枪 2d10、步枪 2d12、符具 2d6（魔法伤害）。**所有二选一/三选一的调整值都取角色卡上较高的那项**——物理类取力量/敏捷较高的（并列记敏捷），符具取智力/感知/魅力最高的（并列按智→感→魅）。手枪**不加**任何调整值
 - 伤害类别和武器类别是**两张表**，不是一一对应：飞刀命中投算刀（灵巧、默认熟练）但伤害算业余器具 2d4；徒手命中投和伤害都走力敏取高、伤害是自己一类的 1d8；短剑细剑伤害算刀具 2d8；斧头锤子撬棍铁管都算钝器。`剔骨刀` 和 `飞刀` 从 `knife` 里拆出来单成一类，`手枪`/`步枪` 从 `ranged` 里拆出来——因为伤害要分，命中投的口径反而没变
 - **判不出武器就不投伤害**：只说「命中投」「砍他一刀」（`none`）、或只说「开枪」没说手枪还是步枪（`ranged`）时，命中投照投，伤害那行写「没听出用的什么武器 / 没听出是手枪还是步枪，伤害没投」。2d4 和 2d12 差太远，猜错比不投更糟；玩家补一句再说一次即可
@@ -247,7 +251,7 @@ npm start       # Production server
 - A message is a **column**: the header (`.panel-sender`, and `.panel-private-tag` when private) sits above a `.panel-row` holding the avatar and the bubble, so the avatar is always level with the **bubble**, never with the name. Anything that renders above the bubble must live in that header and carry `margin-left: 36px` (avatar 28px + gap 8px) — `margin-right` for `.mine` — or it will both misalign and push the avatar up a line. `.panel-body` is `align-items: flex-start` (not the default `stretch`) so a short bubble hugs its text instead of being stretched to the sender row's width
 - 输入法**组字中的回车不发送**：`handleChatKeypress` 开头就用 `e.isComposing || e.keyCode === 229` 挡掉。中文输入法下打英文时不会切回英文输入法，回车是用来把字母上屏的，没有这道守卫就会把没写完的消息发出去（`keyCode === 229` 是部分浏览器在组字期间的同义写法，两个条件都要判）
 - The chat input keeps a shell-style history (`chatInputHistory`, in memory, last 50, consecutive duplicates collapsed). ↑/↓ walk it and ↓ past the newest entry restores the draft the user was typing (`chatHistoryDraft`). The `@` popup claims the arrow keys first when it is open, so the two never fight. It is mirrored into `sessionStorage` under `chatInputHistory:<userName>` so a reload keeps it — reloading is routine here, since a new build only arrives that way. Every read and write is wrapped: a disabled or full store degrades to in-memory history rather than breaking the chat, and a corrupt value loads as empty
-- **共享笔记的接线是承重墙，别再删**：左侧 textarea 的 `oninput` → `notes:update`（500ms 防抖）和 `socket.on('notes:sync')` 缺一不可。这两段曾在 `93db83e` 的全屏重构里被整段删掉，笔记框退化成只读一次的本地草稿纸——`joinSuccess` 照样灌内容进来，界面毫无异常，但写进去的字既不落盘也不同步；服务器一重启（每次部署）客户端重连，`joinSuccess` 就用服务端旧副本把浏览器里未保存的文字覆盖掉。2026-09-26 三名玩家一整天的笔记因此全部丢失、无法找回（`data/` 不在 git 里也没有备份）。改动这块之后必须实测完整往返：写 → `data/notes.txt` 变了 → 另一个客户端收到 → 刷新后还在
+- **共享笔记的接线是承重墙，别再删**：左侧 textarea 的 `oninput` → `notes:update`（500ms 防抖）和 `socket.on('notes:sync')` 缺一不可。这两段曾在 `93db83e` 的全屏重构里被整段删掉，笔记框退化成只读一次的本地草稿纸——`joinSuccess` 照样灌内容进来，界面毫无异常，但写进去的字既不落盘也不同步；服务器一重启（每次部署）客户端重连，`joinSuccess` 就用服务端旧副本把浏览器里未保存的文字覆盖掉。2026-09-26 三名玩家一整天的笔记因此全部丢失、无法找回（`data/` 不在 git 里也没有备份）。改动这块之后必须实测完整往返：写 → `data/notes.txt` 变了 → 另一个客户端收到 → 刷新后还在（`scripts/smoke.js` 自动走这一遍；`scripts/check-socket-events.js` 能在不开浏览器的情况下抓出「接线被删」）
 - 笔记的防丢三道：`pagehide` / 切后台时 `flushNotes()` 补发还压在防抖里的最后一次修改；别人的更新在你正打字时先存进 `pendingRemoteNotes`、失焦再补上（此时若自己有未发送的改动则以自己为准），两条路都保证「框里显示的」和「服务端存的」是同一份；`joinSuccess` 一律以服务端那份为准。服务端 `saveNotes()` 是**立即**写盘的，防抖只在客户端
 - Notes panel split into left (shared textarea) and right (登场人物 table with name/info columns)。**两栏等高**：`#notes-view` 与两个栏都要 `min-height: 0`，人物表包在 `#char-notes-scroll` 里自己滚、`+ 添加人物` 钉在栏底 —— 少一个 `min-height: 0`，右栏就会被内容顶高、一路长出左栏底部并把整个面板撑成可滚的。表头 `position: sticky` 且背景必须**不透明**，否则钉住之后行会从底下透出来
 - Player colors: orange, yellow, green, blue, purple (5 slots)
