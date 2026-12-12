@@ -50,6 +50,13 @@ notesTextarea.addEventListener('blur', () => {
     }
 });
 
+// --- 登场人物表 ---
+// 这两行声明也是在 93db83e 里一起被删的：没有 charNotesTimeout，onCharacterNoteChange 第一句
+// clearTimeout(charNotesTimeout) 就抛 ReferenceError，改名字 / 信息从此既不同步也不落盘
+// （只有「+ 添加人物」和 ✕ 直接发事件，还能用）。冒烟测试「登场人物表」那步会抓到
+let localCharacterNotes = [];   // 由 joinSuccess / characterNotes:sync 灌入
+let charNotesTimeout = null;
+
 function renderCharacterNotes() {
     const tbody = document.getElementById('char-notes-body');
     tbody.innerHTML = '';
