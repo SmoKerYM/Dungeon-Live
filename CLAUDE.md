@@ -19,6 +19,12 @@ coc_app/
 ├── nodemon.json           # Watch config: watches server.js/lib/public, ignores data/
 ├── .env.example           # Key 占位（DEEPSEEK_API_KEY / ASR_API_KEY），真实值在 .env
 ├── lib/
+│   ├── config.js          # 环境变量与数据文件路径的唯一出处（PORT / FILES / DEEPSEEK / ASR / PROTECTED_CHARACTERS / DISCONNECT_GRACE_MS）
+│   ├── store.js           # 数据文件读写的唯一实现：原子写（临时文件 + rename）、500ms 防抖写、退出前 flushPending
+│   ├── deepseek.js        # DeepSeek chat completions 的唯一调用点 chat(cfg, {system, user, ...})；prompt 与解析归调用方
+│   ├── characters/
+│   │   ├── summary.js         # 角色卡 AI 一句话总结：characterFingerprint、generateCharacterSummary(card, cfg)
+│   │   └── summary-prompt.txt # 它的 system prompt
 │   └── voice-roll/        # 语音掷骰（服务端）。对 server.js 只暴露 registerVoiceRollHandlers
 │       ├── index.js           # 唯一入口：voice:* 事件、pendingIntents 待确认表
 │       ├── vocab.js           # 属性/技能/别名/ASR 错字/热词的单一数据源
@@ -197,7 +203,7 @@ npm test        # 语音掷骰用例 + socket 事件配对 + 冒烟测试（冒�
 - HTML **and every standalone `.js` / `.css`** (under `public/` and `/shared`) are served with `Cache-Control: no-cache` (see `staticOptions` in `server.js`): nearly every CSS and JS byte is inline in the HTML, so a cached HTML freezes the entire frontend on an old build — and a cached `voice-roll.js` freezes that module the same way. `no-cache` only forces ETag revalidation — unchanged content still returns 304
 - **护甲（AC）**在角色卡顶栏的「血量」和「熟练加值」之间，编辑方式跟熟练加值一样（编辑模式下的 number 输入框）。默认 `DEFAULT_AC = 12`，`characters.json` 里的老卡没有 `ac` 字段，读卡时按默认值显示、保存时补上。它**没有**进 `characterFingerprint()`：AI 总结讲的是「这个人擅长什么」，护甲不改变那个结论，算进去只会让所有卡的缓存白白失效
 - **iPad 的双指捏合**被接管成地图缩放（`initStagePinchZoom`）。Safari 默认把捏合当成缩放整个页面（放大顶飞布局、缩小退到标签页总览），要三道一起上才拦得住：`<meta name="viewport">` 的 `user-scalable=no, maximum-scale=1`、`#viewport { touch-action: none }`、以及全局 `preventDefault` 掉 Safari 专有的 `gesturestart/gesturechange/gestureend`。少任何一道都还会漏。接管后双指同时支持缩放和平移（按两指中点换算，和滚轮缩放共用 `MIN_ZOOM/MAX_ZOOM` 夹紧）；第二根手指落下时要 `konvaStage.stopDrag()`，否则 Konva 会继续跟着第一根手指甩画布
-- **AI character summary**: `character:summarize` calls DeepSeek server-side (`DEEPSEEK_API_KEY` env var — never exposed to the client) and caches the result in the character's `aiSummary`. The cache key is `characterFingerprint()`, a hash of the fields that actually change the conclusion (attributes / proficiency / saves / skills / feats) — editing HP does not trigger regeneration. Model is `deepseek-flash` with `thinking: { type: 'disabled' }`; the reasoning variant costs 3-4x for no benefit on this task
+- **AI character summary**: `character:summarize` calls DeepSeek server-side (`lib/characters/summary.js` → `lib/deepseek.js`; `DEEPSEEK_API_KEY` env var — never exposed to the client) and caches the result in the character's `aiSummary`. The cache key is `characterFingerprint()`, a hash of the fields that actually change the conclusion (attributes / proficiency / saves / skills / feats) — editing HP does not trigger regeneration. Model is `deepseek-flash` with `thinking: { type: 'disabled' }`; the reasoning variant costs 3-4x for no benefit on this task
 - **语音掷骰（voice roll）**：玩家复述 DM 让自己做的检定（「带优势的隐匿」「过魅力豁免」「撬个锁」「命中投」），系统判出「哪类检定 × 哪一项 × 优劣势」，服务端掷 d20 并在聊天里发一张带标签的骰子卡片。实现全部在 `lib/voice-roll/`（服务端）和 `public/voice-roll/`（前端），`server.js` / `game.html` 只做接线
 - 意图类型：`ability` / `save` / `skill` / `attack`（命中投）/ `initiative` / `deathSave`
 - **命中投的意图结构**：规则层和 LLM 都只输出 `weaponClass`（8 类，见 `vocab.js` 的 `WEAPON_CLASSES`）+ `proficiencyOverride`（true=明说加 / false=明说不加 / null=没说）；`key`（`melee`/`ranged`/`finesse`）和「加不加熟练」**一律由服务端查表派生，不信任 LLM 给的值**。这样属性和熟练的来源都可追溯，卡片才写得出理由
@@ -240,10 +246,11 @@ npm test        # 语音掷骰用例 + socket 事件配对 + 冒烟测试（冒�
 - 命中判定（本桌按 5e）：战斗中且设了 AC 时，命中投写入 `hitCheck: { hit, ac, acHidden }`——天然 20 必中、天然 1 必失，其余 `总值 >= AC` 算命中；没设 AC 就照常投、不判。**未命中照样投伤害**，但伤害行整行变灰（`DamageCard.html(..., { missed })`），卡片上醒目的红色「未命中」。玩家也能看到命中 / 未命中，只是 AC 未公开时看不到数值
 - AC 未公开不是只在前端藏：`combat.emitDiceResult` 按身份逐个 socket 发 `dice:result`，`joinSuccess` 的历史也过 `combat.redactEntry`。`acHidden` 是掷骰那一刻的快照，DM 之后再公开，老卡片不补 AC
 - **骰子 reaction**：每条骰子条目有服务端给的 `id`（老历史没有 id，就不能点），`reactions` 存在条目里随聊天历史落盘。交互照 Telegram：**每人每条只留一个表情**（点别的 = 换掉，再点自己那个 = 取消），点别人已经点出来的表情 = 跟一个同样的；iPad / iPhone 没有悬停，**长按**卡片 450ms 打开表情条、点别处收起（`bindLongPress`）；`:hover` 规则包在 `@media (hover: hover)` 里，否则 iOS 点一下 `:hover` 会粘住、普通点按就误开表情条。悬停骰子卡片（包括自己的）0.3s 渐入表情条（浮在卡片内部最下面一行正中），已点出的 reaction 贴卡片左边排。可用表情只有一份：`shared/dice-card.js` 的 `DICE_REACTIONS`（服务端只认这里面的 emoji）
-- `data/` is **git-ignored**. Production (`NODE_ENV=production`) reads and writes the Render persistent disk at `/data`; the repo's `data/` is only a local dev snapshot, so untracking it cannot affect deployed data. `map_assets.json` alone runs to tens of MB of Base64
+- `data/` is **git-ignored**. Production (`NODE_ENV=production`) reads and writes the Render persistent disk at `/data` (paths in `lib/config.js` `FILES`); the repo's `data/` is only a local dev snapshot, so untracking it cannot affect deployed data. `map_assets.json` alone runs to tens of MB of Base64
 - Map images are Base64-encoded and can be large (50MB max buffer); stored in `data/map_assets.json`
-- World state persisted to `data/world.json`; debounced 500ms on every mutation
-- Notes, character records, and chat history writes are debounced at 500ms
+- 所有数据文件都经 `lib/store.js` 落盘，**一律原子写**（先写 `xxx.tmp` 再 rename），进程在写到一半时被杀也只会留下完整的旧文件——否则下次启动读到半个 JSON 会按空数据起来，再一保存就把旧数据覆盖了
+- 防抖 500ms 写：`world.json`、`chat_history.json`、`ui_prefs.json`、`recap.json`（`store.scheduleJson`，传取值函数，落盘那一刻再取——撤销会把 `gameState.world` 整个换掉）。立即写：`notes.txt`、`characters_notes.json`、`characters.json`、`map_assets.json`、`combat.json`（笔记和登场人物的防抖在客户端）
+- `server.js` 收到 SIGTERM / SIGINT 时先 `store.flushPending()` 再退出：Render 每次部署都先发 SIGTERM，不刷会丢掉最后 500ms 内的改动（冒烟测试最后一步专门测这个）
 - Chat history retains last 100 entries total (chat messages + dice rolls), older entries dropped FIFO; system messages (joins/leaves) are NOT persisted
 - Private messages (`@` mentions) are visible to **sender + target only** — the DM is NOT an implicit observer of player-to-player whispers; `joinSuccess` filters `chatHistory` per user via `isChatEntryVisibleTo()`
 - `@所有人` is a normal public broadcast (highlighted client-side), not a private message
@@ -256,7 +263,7 @@ npm test        # 语音掷骰用例 + socket 事件配对 + 冒烟测试（冒�
 - 输入法**组字中的回车不发送**：`handleChatKeypress` 开头就用 `e.isComposing || e.keyCode === 229` 挡掉。中文输入法下打英文时不会切回英文输入法，回车是用来把字母上屏的，没有这道守卫就会把没写完的消息发出去（`keyCode === 229` 是部分浏览器在组字期间的同义写法，两个条件都要判）
 - The chat input keeps a shell-style history (`chatInputHistory`, in memory, last 50, consecutive duplicates collapsed). ↑/↓ walk it and ↓ past the newest entry restores the draft the user was typing (`chatHistoryDraft`). The `@` popup claims the arrow keys first when it is open, so the two never fight. It is mirrored into `sessionStorage` under `chatInputHistory:<userName>` so a reload keeps it — reloading is routine here, since a new build only arrives that way. Every read and write is wrapped: a disabled or full store degrades to in-memory history rather than breaking the chat, and a corrupt value loads as empty
 - **共享笔记的接线是承重墙，别再删**：左侧 textarea 的 `oninput` → `notes:update`（500ms 防抖）和 `socket.on('notes:sync')` 缺一不可。这两段曾在 `93db83e` 的全屏重构里被整段删掉，笔记框退化成只读一次的本地草稿纸——`joinSuccess` 照样灌内容进来，界面毫无异常，但写进去的字既不落盘也不同步；服务器一重启（每次部署）客户端重连，`joinSuccess` 就用服务端旧副本把浏览器里未保存的文字覆盖掉。2026-09-26 三名玩家一整天的笔记因此全部丢失、无法找回（`data/` 不在 git 里也没有备份）。改动这块之后必须实测完整往返：写 → `data/notes.txt` 变了 → 另一个客户端收到 → 刷新后还在（`scripts/smoke.js` 自动走这一遍；`scripts/check-socket-events.js` 能在不开浏览器的情况下抓出「接线被删」）
-- 笔记的防丢三道：`pagehide` / 切后台时 `flushNotes()` 补发还压在防抖里的最后一次修改；别人的更新在你正打字时先存进 `pendingRemoteNotes`、失焦再补上（此时若自己有未发送的改动则以自己为准），两条路都保证「框里显示的」和「服务端存的」是同一份；`joinSuccess` 一律以服务端那份为准。服务端 `saveNotes()` 是**立即**写盘的，防抖只在客户端
+- 笔记的防丢三道：`pagehide` / 切后台时 `flushNotes()` 补发还压在防抖里的最后一次修改；别人的更新在你正打字时先存进 `pendingRemoteNotes`、失焦再补上（此时若自己有未发送的改动则以自己为准），两条路都保证「框里显示的」和「服务端存的」是同一份；`joinSuccess` 一律以服务端那份为准。服务端收到 `notes:update` 是**立即**写盘的（`store.writeText`），防抖只在客户端
 - Notes panel split into left (shared textarea) and right (登场人物 table with name/info columns)。**两栏等高**：`#notes-view` 与两个栏都要 `min-height: 0`，人物表包在 `#char-notes-scroll` 里自己滚、`+ 添加人物` 钉在栏底 —— 少一个 `min-height: 0`，右栏就会被内容顶高、一路长出左栏底部并把整个面板撑成可滚的。表头 `position: sticky` 且背景必须**不透明**，否则钉住之后行会从底下透出来
 - Player colors: orange, yellow, green, blue, purple (5 slots)
 - **角色卡删除（仅 DM）**：`已创建的角色卡` 每行一个小红 ✕，点第一下变红底的「确认删除？」，3 秒内再点才真的删（和前情提要的清空按钮同一套两步确认）。删的是 `characters.json` 里的整张卡，收不回来

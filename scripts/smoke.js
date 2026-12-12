@@ -196,8 +196,14 @@ async function main() {
       await card.waitFor();
       const expr = await card.locator('.dice-card-expr').innerText();
       assert(/\+ 3 敏捷（.+）\+ 2 熟练（.+）= \d+/.test(expr), `明细行不对：${expr}`);
-      const dmg = await card.locator('.dice-damage-expr').innerText();
-      assert(/\+ 3 敏捷（.+）= \d+$/.test(dmg), `伤害明细不对：${dmg}`);
+      // 掷出 1 是大失败：按规则不投伤害，伤害行只写原因（1/20 的概率，别当成失败）
+      if (await card.evaluate(el => el.classList.contains('fumble'))) {
+        const skipped = await card.locator('.dice-damage-skipped').innerText();
+        assert(skipped.includes('大失败'), `大失败时伤害行不对：${skipped}`);
+      } else {
+        const dmg = await card.locator('.dice-damage-expr').innerText();
+        assert(/\+ 3 敏捷（.+）= \d+$/.test(dmg), `伤害明细不对：${dmg}`);
+      }
     }],
     ['共享笔记：玩家写 → DM 收到 → notes.txt 变了 → 玩家刷新后还在', async () => {
       const text = `冒烟笔记 ${Date.now()}`;
@@ -460,6 +466,17 @@ async function main() {
     ['两个页面都没有未捕获的 JS 异常', async () => {
       const errs = [...dm.errors.map(e => `DM: ${e}`), ...pl.errors.map(e => `玩家: ${e}`)];
       if (errs.length) throw new Error(errs.join('\n'));
+    }],
+    // 最后一步：会把服务端关掉
+    ['服务端收到 SIGTERM（每次部署都会）时，还在 500ms 防抖里的写入先落盘，且不留临时文件', async () => {
+      await dm.evaluate(() => socket.emit('uiPrefs:save', { penColor: '#123456' }));
+      await dm.waitForTimeout(50);   // 让服务端收到，但远没到 500ms 防抖
+      const exited = new Promise(r => server.once('exit', r));
+      server.kill('SIGTERM');
+      await exited;
+      assert(readUiPrefs().penColor === '#123456', 'SIGTERM 之后 ui_prefs.json 里没有刚改的画笔颜色');
+      const leftovers = fs.readdirSync(path.join(dataDir, 'data')).filter(f => f.endsWith('.tmp'));
+      assert(!leftovers.length, `残留临时文件：${leftovers.join('、')}`);
     }]
   ];
 

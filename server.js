@@ -2,7 +2,6 @@ const express = require('express');
 const { createServer } = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
-const fs = require('fs');
 const crypto = require('crypto');
 // 语音掷骰：全部实现在 lib/voice-roll/ 下，这里只做接线（依赖由参数注入）
 const { registerVoiceRollHandlers, isVoiceRollEnabled } = require('./lib/voice-roll');
@@ -10,119 +9,21 @@ const { registerVoiceRollHandlers, isVoiceRollEnabled } = require('./lib/voice-r
 const { createRecap } = require('./lib/recap');
 // 战斗轮：全部实现在 lib/combat/ 下，这里只做接线
 const { createCombat } = require('./lib/combat');
-// 前后端共用的表格与排版（浏览器那边由 /shared 静态挂出同一批文件）
-const { ATTR_CN, SKILL_CN } = require('./shared/dnd-tables');
+// 骰子 reaction 列表和前端共用（浏览器那边由 /shared 静态挂出同一个文件）
 const { DICE_REACTIONS } = require('./shared/dice-card');
 
-// 笔记文件路径（Render Disk 挂载点）
-const NOTES_FILE = process.env.NODE_ENV === 'production' ? '/data/notes.txt' : './data/notes.txt';
-// 角色卡文件路径
-const CHARACTERS_FILE = process.env.NODE_ENV === 'production' ? '/data/characters.json' : './data/characters.json';
-// 人物记录文件路径
-const CHARACTERS_NOTES_FILE = process.env.NODE_ENV === 'production'
-  ? '/data/characters_notes.json' : './data/characters_notes.json';
-// 聊天历史文件路径
-const CHAT_HISTORY_FILE = process.env.NODE_ENV === 'production'
-  ? '/data/chat_history.json' : './data/chat_history.json';
+// 环境变量与数据文件路径都在 lib/config.js；读写盘都走 lib/store.js（原子写 + 防抖 + 退出前落盘）
+const { PORT, FILES, PROTECTED_CHARACTERS, DISCONNECT_GRACE_MS, DEEPSEEK, ASR } = require('./lib/config');
+const store = require('./lib/store');
+// 角色卡 AI 一句话总结（DeepSeek）：指纹、prompt、调用都在 lib/characters/summary.js
+const { characterFingerprint, generateCharacterSummary } = require('./lib/characters/summary');
+
 // 聊天历史最大保留条数
 const MAX_CHAT_HISTORY = 100;
-// 主要角色的卡不允许删除（DM 也不行）——这几张是本团的主角，
-// 误删一次就得整张重填。需要调整名单时改环境变量，不用动代码
-const PROTECTED_CHARACTERS = (process.env.PROTECTED_CHARACTERS || 'V,艾琳,Forsyth,禾易苇')
-  .split(',').map(n => n.trim()).filter(Boolean);
 // 撤销/重做栈最大长度
 const MAX_UNDO_STACK = 20;
-// 掉线宽限期：浏览器挂起后台标签页会中断心跳，此期间不判定玩家离开
-const DISCONNECT_GRACE_MS = Number(process.env.DISCONNECT_GRACE_MS) || 120000;
-// 地图资产文件路径
-const MAP_ASSETS_FILE = process.env.NODE_ENV === 'production' ? '/data/map_assets.json' : './data/map_assets.json';
-// 世界状态文件路径
-const WORLD_FILE = process.env.NODE_ENV === 'production' ? '/data/world.json' : './data/world.json';
-// UI 偏好文件路径（DM 画笔/矩形颜色持久化）
-const UI_PREFS_FILE = process.env.NODE_ENV === 'production' ? '/data/ui_prefs.json' : './data/ui_prefs.json';
-// 前情提要文件路径
-const RECAP_FILE = process.env.NODE_ENV === 'production' ? '/data/recap.json' : './data/recap.json';
-// 战斗轮状态 { active, ac, revealAc }
-const COMBAT_FILE = process.env.NODE_ENV === 'production' ? '/data/combat.json' : './data/combat.json';
 
-// 读取笔记
-function loadNotes() {
-  try {
-    if (fs.existsSync(NOTES_FILE)) {
-      return fs.readFileSync(NOTES_FILE, 'utf8');
-    }
-  } catch (err) {
-    console.error('读取笔记失败:', err);
-  }
-  return '';
-}
-
-// 保存笔记
-function saveNotes(content) {
-  try {
-    // 确保目录存在
-    const dir = path.dirname(NOTES_FILE);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(NOTES_FILE, content, 'utf8');
-  } catch (err) {
-    console.error('保存笔记失败:', err);
-  }
-}
-
-// 读取人物记录
-function loadCharacterNotes() {
-  try {
-    if (fs.existsSync(CHARACTERS_NOTES_FILE)) {
-      return JSON.parse(fs.readFileSync(CHARACTERS_NOTES_FILE, 'utf8'));
-    }
-  } catch (err) {
-    console.error('读取人物记录失败:', err);
-  }
-  return [];
-}
-
-// 保存人物记录
-function saveCharacterNotes(data) {
-  try {
-    const dir = path.dirname(CHARACTERS_NOTES_FILE);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(CHARACTERS_NOTES_FILE, JSON.stringify(data, null, 2), 'utf8');
-  } catch (err) {
-    console.error('保存人物记录失败:', err);
-  }
-}
-
-// 读取聊天历史
-function loadChatHistory() {
-  try {
-    if (fs.existsSync(CHAT_HISTORY_FILE)) {
-      return JSON.parse(fs.readFileSync(CHAT_HISTORY_FILE, 'utf8'));
-    }
-  } catch (err) {
-    console.error('读取聊天历史失败:', err);
-  }
-  return [];
-}
-
-// 保存聊天历史
-function saveChatHistory(data) {
-  try {
-    const dir = path.dirname(CHAT_HISTORY_FILE);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(CHAT_HISTORY_FILE, JSON.stringify(data), 'utf8');
-  } catch (err) {
-    console.error('保存聊天历史失败:', err);
-  }
-}
-
-// 追加一条聊天/骰子记录到历史（自动截断 + debounce 落盘）
-let chatSaveTimer = null;
+// 追加一条聊天/骰子记录到历史（自动截断 + 防抖落盘）
 function appendChatHistory(entry) {
   gameState.chatHistory.push(entry);
   if (gameState.chatHistory.length > MAX_CHAT_HISTORY) {
@@ -133,55 +34,30 @@ function appendChatHistory(entry) {
 
 // 历史条目原地改动（例如 reaction）之后也走同一个防抖落盘
 function scheduleChatHistorySave() {
-  clearTimeout(chatSaveTimer);
-  chatSaveTimer = setTimeout(() => {
-    saveChatHistory(gameState.chatHistory);
-  }, 500);
+  store.scheduleJson(FILES.chatHistory, () => gameState.chatHistory);
 }
 
-// 读取所有角色卡
+// 读取所有角色卡（每次现读文件，卡不多）
 function loadCharacters() {
-  try {
-    if (fs.existsSync(CHARACTERS_FILE)) {
-      return JSON.parse(fs.readFileSync(CHARACTERS_FILE, 'utf8'));
-    }
-  } catch (err) {
-    console.error('读取角色卡失败:', err);
-  }
-  return {};
+  return store.readJson(FILES.characters, {});
 }
 
 // 保存角色卡
 function saveCharacter(characterData) {
-  try {
-    const characters = loadCharacters();
-    const isNew = !characters[characterData.name];
-    characters[characterData.name] = characterData;
-
-    const dir = path.dirname(CHARACTERS_FILE);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(CHARACTERS_FILE, JSON.stringify(characters, null, 2), 'utf8');
-    return { success: true, isNew };
-  } catch (err) {
-    console.error('保存角色卡失败:', err);
-    return { success: false, error: err.message };
-  }
+  const characters = loadCharacters();
+  const isNew = !characters[characterData.name];
+  characters[characterData.name] = characterData;
+  const err = store.writeJson(FILES.characters, characters, { pretty: true });
+  return err ? { success: false, error: err.message } : { success: true, isNew };
 }
 
 // 删除指定角色卡（仅 DM 会走到这里）。删掉的是文件里的一整条，收不回来
 function deleteCharacter(name) {
-  try {
-    const characters = loadCharacters();
-    if (!characters[name]) return { success: false, error: '角色卡不存在' };
-    delete characters[name];
-    fs.writeFileSync(CHARACTERS_FILE, JSON.stringify(characters, null, 2), 'utf8');
-    return { success: true };
-  } catch (err) {
-    console.error('删除角色卡失败:', err);
-    return { success: false, error: err.message };
-  }
+  const characters = loadCharacters();
+  if (!characters[name]) return { success: false, error: '角色卡不存在' };
+  delete characters[name];
+  const err = store.writeJson(FILES.characters, characters, { pretty: true });
+  return err ? { success: false, error: err.message } : { success: true };
 }
 
 // 获取角色卡名称列表
@@ -205,90 +81,25 @@ function getCharacterHP(playerName) {
   return null;
 }
 
-// 读取地图资产
-function loadMapAssets() {
-  try {
-    if (fs.existsSync(MAP_ASSETS_FILE)) {
-      return JSON.parse(fs.readFileSync(MAP_ASSETS_FILE, 'utf8'));
-    }
-  } catch (err) {
-    console.error('读取地图资产失败:', err);
-  }
-  return {};
-}
-
-// 保存地图资产
-function saveMapAssets(data) {
-  try {
-    const dir = path.dirname(MAP_ASSETS_FILE);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(MAP_ASSETS_FILE, JSON.stringify(data), 'utf8');
-  } catch (err) {
-    console.error('保存地图资产失败:', err);
-  }
-}
-
-// 读取世界状态
+// 读取世界状态，并给老存档补上缺的字段
 function loadWorld() {
-  try {
-    if (fs.existsSync(WORLD_FILE)) {
-      const data = JSON.parse(fs.readFileSync(WORLD_FILE, 'utf8'));
-      if (!Array.isArray(data.tokens)) data.tokens = [];
-      if (!Array.isArray(data.npcs)) data.npcs = [];
-      if (!Array.isArray(data.freeDrawings)) data.freeDrawings = [];
-      if (!Array.isArray(data.rects)) data.rects = [];
-      if (!Array.isArray(data.fogRects)) data.fogRects = [];
-      // 兼容旧存档：补全 isBound 字段（默认 true）
-      if (Array.isArray(data.placedMaps)) {
-        data.placedMaps = data.placedMaps.map(m => ({ ...m, isBound: m.isBound ?? true }));
-      }
-      return data;
-    }
-  } catch (err) {
-    console.error('读取世界状态失败:', err);
+  const data = store.readJson(FILES.world, null);
+  if (!data) return { placedMaps: [], tokens: [], npcs: [], freeDrawings: [], rects: [], fogRects: [] };
+  if (!Array.isArray(data.tokens)) data.tokens = [];
+  if (!Array.isArray(data.npcs)) data.npcs = [];
+  if (!Array.isArray(data.freeDrawings)) data.freeDrawings = [];
+  if (!Array.isArray(data.rects)) data.rects = [];
+  if (!Array.isArray(data.fogRects)) data.fogRects = [];
+  // 兼容旧存档：补全 isBound 字段（默认 true）
+  if (Array.isArray(data.placedMaps)) {
+    data.placedMaps = data.placedMaps.map(m => ({ ...m, isBound: m.isBound ?? true }));
   }
-  return { placedMaps: [], tokens: [], npcs: [], freeDrawings: [], rects: [], fogRects: [] };
+  return data;
 }
 
-// 保存世界状态
-function saveWorld(data) {
-  try {
-    const dir = path.dirname(WORLD_FILE);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(WORLD_FILE, JSON.stringify(data), 'utf8');
-  } catch (err) {
-    console.error('保存世界状态失败:', err);
-  }
-}
-
-// 延迟保存世界状态（500ms debounce）
-let worldSaveTimer = null;
+// 延迟保存世界状态（500ms 防抖）
 function scheduleWorldSave() {
-  clearTimeout(worldSaveTimer);
-  worldSaveTimer = setTimeout(() => saveWorld(gameState.world), 500);
-}
-
-// 读取 UI 偏好（DM 专属颜色设置）
-function loadUiPrefs() {
-  try {
-    if (fs.existsSync(UI_PREFS_FILE)) {
-      return JSON.parse(fs.readFileSync(UI_PREFS_FILE, 'utf8'));
-    }
-  } catch (err) {
-    console.error('读取 UI 偏好失败:', err);
-  }
-  return { penColor: '#cc0000', rectColor: '#cc0000', layouts: {} };
-}
-
-// 保存 UI 偏好
-function saveUiPrefs(data) {
-  try {
-    const dir = path.dirname(UI_PREFS_FILE);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(UI_PREFS_FILE, JSON.stringify(data), 'utf8');
-  } catch (err) {
-    console.error('保存 UI 偏好失败:', err);
-  }
+  store.scheduleJson(FILES.world, () => gameState.world);
 }
 
 // 撤销/重做栈（仅 DM，内存，重启后清空）
@@ -321,119 +132,6 @@ function findSocketIdsByName(name) {
   return ids;
 }
 
-// ===== 角色卡 AI 一句话总结（DeepSeek）=====
-// API Key 只存在于服务端环境变量，客户端永远拿不到
-const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || '';
-// deepseek-flash 关掉 thinking：这个任务只是读几个数字写一句话，
-// 用 v4-pro 的话输入贵 4 倍、输出贵 3 倍，没有必要
-const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-flash';
-
-// ===== 语音掷骰的 ASR 配置 =====
-// 和 DEEPSEEK_API_KEY 一样只存在于服务端，浏览器永远不直连 ASR。
-// 接入地址默认走国际站通用域名，ASR_WS_URL / ASR_WORKSPACE_ID / ASR_REGION 可覆盖
-const VOICE_ASR_CONFIG = {
-  apiKey: process.env.ASR_API_KEY || '',
-  model: process.env.ASR_MODEL || 'qwen-audio-3.0-asr-flash-streaming',
-  wsUrl: process.env.ASR_WS_URL || '',
-  workspaceId: process.env.ASR_WORKSPACE_ID || '',
-  region: process.env.ASR_REGION || ''
-};
-
-// 只把影响结论的字段纳入指纹，改血量不该触发重新生成
-function characterFingerprint(c) {
-  const src = JSON.stringify({
-    name: c.name,
-    attributes: c.attributes,
-    proficiencyBonus: c.proficiencyBonus,
-    savingThrows: [...(c.savingThrows || [])].sort(),
-    skills: [...(c.skills || [])].sort(),
-    feats: (c.feats || []).map(f => `${f.name}|${f.description}`)
-  });
-  return crypto.createHash('sha1').update(src).digest('hex').slice(0, 16);
-}
-
-function buildSummaryPrompt(c) {
-  const bonus = c.proficiencyBonus || 0;
-  const attrs = Object.entries(c.attributes || {})
-    .map(([k, v]) => `${ATTR_CN[k] || k} ${v >= 0 ? '+' : ''}${v}`).join('，');
-  const saves = (c.savingThrows || []).map(a => ATTR_CN[a] || a).join('、') || '无';
-  const skills = (c.skills || []).map(k => SKILL_CN[k] || k).join('、') || '无';
-  const feats = (c.feats || []).length
-    ? (c.feats || []).map(f => `「${f.name}」：${f.description || '（无描述）'}`).join('；')
-    : '无';
-
-  return `角色名：${c.name}
-六项属性调整值：${attrs}
-熟练加值：+${bonus}
-擅长的豁免检定：${saves}
-熟练的技能：${skills}
-专长：${feats}`;
-}
-
-const SUMMARY_SYSTEM_PROMPT = `你在为一个跑团游戏的角色卡生成一句话speaking总结。
-
-【世界观】故事发生在 2000 年前后的现代社会。玩家扮演的是**没有超能力、不会魔法的普通人**，他们在现实世界里探索、调查，并与恶魔战斗。所以请用现代人的语境描述能力，不要提到法术、魔力、异能这类东西。
-
-【数值含义】属性是调整值，大致范围 -1 到 +5，越高越强：
-- 力量：搬抬、攀爬、近身角力
-- 敏捷：闪避、平衡、手上的精细活
-- 体质：耐力、扛伤、熬夜和中毒
-- 智力：知识、推理、从线索里拼出真相
-- 感知：观察力、直觉、察言观色
-- 魅力：说服、唬人、临场表现
-
-"熟练的技能"是这个人真正擅长的具体行动，含义按现代语境理解，例如：
-运动=攀爬追逐翻越，体操=翻窗跳跃闪身脱身，巧手=开锁与手上小动作，隐匿=潜行不被发现，
-调查=搜查现场找线索，察觉=注意到异常，洞悉=看穿谎言，医药=急救处理伤口，
-求生=野外生存与追踪，欺瞒=撒谎伪装，威吓=施压恐吓，游说=谈判说服，
-历史/自然/宗教/奥秘=对应领域的知识储备，驯兽=与动物打交道，表演=吸引注意力。
-
-【输出要求】只输出一句中文，不要解释、不要换行、不要 Markdown。严格用这个句式：
-{角色名}是一个……的人，ta十分擅长……，并且……。
-第一段用性格或身手概括这个人；第二段点出他最拿手的两三件具体事情（要落到"能做什么"，比如"从窗户翻进去""在人群里跟着目标不被发现"）；第三段写专长带来的独特本事，如果没有专长就写他凭数值撑起的另一个长处。整句控制在 80 字以内。`;
-
-async function generateCharacterSummary(character) {
-  if (!DEEPSEEK_API_KEY) {
-    const err = new Error('服务端未配置 DEEPSEEK_API_KEY');
-    err.code = 'NO_KEY';
-    throw err;
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
-  try {
-    const res = await fetch('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${DEEPSEEK_API_KEY}`
-      },
-      body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
-        messages: [
-          { role: 'system', content: SUMMARY_SYSTEM_PROMPT },
-          { role: 'user', content: buildSummaryPrompt(character) }
-        ],
-        temperature: 0.7,
-        max_tokens: 200,
-        thinking: { type: 'disabled' }
-      }),
-      signal: controller.signal
-    });
-
-    if (!res.ok) {
-      const body = await res.text();
-      throw new Error(`DeepSeek 返回 ${res.status}: ${body.slice(0, 200)}`);
-    }
-    const data = await res.json();
-    const text = data?.choices?.[0]?.message?.content?.trim();
-    if (!text) throw new Error('DeepSeek 返回内容为空');
-    return text.replace(/\s*\n\s*/g, ' ');
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 // 判断一条聊天历史对指定用户是否可见（私聊仅收发双方可见）
 function isChatEntryVisibleTo(entry, name) {
   if (!entry.to) return true;
@@ -444,10 +142,8 @@ function isChatEntryVisibleTo(entry, name) {
 const leaveTimers = new Map();
 
 // 浮动窗口布局按用户名持久化（项目没有账号系统，名字就是身份）
-let uiPrefsSaveTimer = null;
 function scheduleUiPrefsSave() {
-  clearTimeout(uiPrefsSaveTimer);
-  uiPrefsSaveTimer = setTimeout(() => saveUiPrefs(gameState.uiPrefs), 500);
+  store.scheduleJson(FILES.uiPrefs, () => gameState.uiPrefs);
 }
 
 function getLayoutFor(name) {
@@ -517,8 +213,6 @@ const io = new Server(server, {
   transports: ['websocket'] // 强制 WebSocket，避免 HTTP polling 被浏览器后台节流断线
 });
 
-const PORT = process.env.PORT || 3000;
-
 // 静态文件服务
 const staticOptions = {
   setHeaders(res, filePath) {
@@ -536,27 +230,28 @@ app.use('/shared', express.static(path.join(__dirname, 'shared'), staticOptions)
 const gameState = {
   dm: null,           // 当前 DM 信息
   players: new Map(), // socketId -> { name, color, role }
-  notes: loadNotes(), // 共享笔记（从文件加载）
-  characterNotes: loadCharacterNotes(), // 登场人物记录 [{name, info}]
-  chatHistory: loadChatHistory(), // 聊天 + 骰子历史（最多 100 条，从文件加载）
-  mapAssets: loadMapAssets(), // 地图图片资产 { assetId: { base64, originalWidth, originalHeight } }
-  world: loadWorld(),         // 世界状态 { placedMaps, tokens, npcs, freeDrawings, rects }
-  uiPrefs: loadUiPrefs(),     // UI 偏好 { penColor, rectColor, layouts: { 用户名: { 面板id: {x,y,pinned} } } }
+  notes: store.readText(FILES.notes, ''),                // 共享笔记
+  characterNotes: store.readJson(FILES.characterNotes, []), // 登场人物记录 [{name, info}]
+  chatHistory: store.readJson(FILES.chatHistory, []),     // 聊天 + 骰子历史（最多 100 条）
+  mapAssets: store.readJson(FILES.mapAssets, {}),         // 地图图片资产 { assetId: { base64, originalWidth, originalHeight } }
+  world: loadWorld(),                                     // 世界状态 { placedMaps, tokens, npcs, freeDrawings, rects, fogRects }
+  // UI 偏好 { penColor, rectColor, layouts: { 用户名: { 面板id: {x,y,pinned} } } }
+  uiPrefs: store.readJson(FILES.uiPrefs, { penColor: '#cc0000', rectColor: '#cc0000', layouts: {} }),
 };
 
 // 前情提要：DM 口述 → ASR 转写 → DeepSeek 总结。数据与状态都在 lib/recap 里，
 // 复用语音掷骰的 ASR 配置和角色卡总结的 DeepSeek 配置
 const recap = createRecap({
   io,
-  filePath: RECAP_FILE,
-  deepseek: { apiKey: DEEPSEEK_API_KEY, model: DEEPSEEK_MODEL },
-  asr: VOICE_ASR_CONFIG
+  filePath: FILES.recap,
+  deepseek: DEEPSEEK,
+  asr: ASR
 });
 
 // 战斗轮：DM 口令 / 怪物 AC / 命中判定。AC 未公开时要按身份裁剪广播，所以要能按 socket 查身份
 const combat = createCombat({
   io,
-  filePath: COMBAT_FILE,
+  filePath: FILES.combat,
   getPlayerBySocketId: (id) => gameState.players.get(id)
 });
 
@@ -615,7 +310,7 @@ io.on('connection', (socket) => {
       dmName: gameState.dm?.name || null,
       takenColors,
       // 服务端没配 ASR key 时前端直接禁用麦克风按钮
-      voiceRollEnabled: isVoiceRollEnabled({ asr: VOICE_ASR_CONFIG }),
+      voiceRollEnabled: isVoiceRollEnabled({ asr: ASR }),
       // 不可删除的角色卡，前端据此把 ✕ 换成锁
       protectedCharacters: PROTECTED_CHARACTERS,
       uiPrefs: role === 'DM' ? gameState.uiPrefs : undefined,
@@ -764,8 +459,8 @@ io.on('connection', (socket) => {
     getPlayer: () => gameState.players.get(socket.id),
     getCharacter,
     appendChatHistory,
-    deepseek: { apiKey: DEEPSEEK_API_KEY, model: DEEPSEEK_MODEL },
-    asr: VOICE_ASR_CONFIG,
+    deepseek: DEEPSEEK,
+    asr: ASR,
     combat
   });
 
@@ -892,7 +587,7 @@ io.on('connection', (socket) => {
     if (!player) return;
 
     gameState.notes = content;
-    saveNotes(content);
+    store.writeText(FILES.notes, content);
     socket.broadcast.emit('notes:sync', content);
   });
 
@@ -901,7 +596,7 @@ io.on('connection', (socket) => {
     const player = gameState.players.get(socket.id);
     if (!player) return;
     gameState.characterNotes = data;
-    saveCharacterNotes(data);
+    store.writeJson(FILES.characterNotes, data, { pretty: true });
     socket.broadcast.emit('characterNotes:sync', data);
   });
 
@@ -973,7 +668,7 @@ io.on('connection', (socket) => {
 
     socket.emit('character:summaryPending', { name });
     try {
-      const text = await generateCharacterSummary(character);
+      const text = await generateCharacterSummary(character, DEEPSEEK);
       character.aiSummary = { text, fingerprint, at: Date.now() };
       saveCharacter(character);
       console.log(`为角色卡「${name}」生成了 AI 总结`);
@@ -1036,7 +731,7 @@ io.on('connection', (socket) => {
     const player = gameState.players.get(socket.id);
     if (player?.role !== 'DM') return;
     gameState.mapAssets[assetId] = { base64, originalWidth, originalHeight };
-    saveMapAssets(gameState.mapAssets);
+    store.writeJson(FILES.mapAssets, gameState.mapAssets);
     socket.emit('mapAsset:uploaded', { assetId });
   });
 
@@ -1056,7 +751,7 @@ io.on('connection', (socket) => {
     if (!gameState.mapAssets[assetId]) return;
     delete gameState.mapAssets[assetId];
     gameState.world.placedMaps = gameState.world.placedMaps.filter(m => m.assetId !== assetId);
-    saveMapAssets(gameState.mapAssets);
+    store.writeJson(FILES.mapAssets, gameState.mapAssets);
     scheduleWorldSave();
     io.emit('mapAsset:removed', { assetId });
   });
@@ -1367,6 +1062,14 @@ io.on('connection', (socket) => {
     }, DISCONNECT_GRACE_MS));
   });
 });
+
+// Render 每次部署都先发 SIGTERM：退出前把还压在防抖里的写入落盘，否则会丢掉最后 500ms 的改动
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    store.flushPending();
+    process.exit(0);
+  });
+}
 
 // 启动服务器
 server.listen(PORT, () => {
