@@ -707,23 +707,29 @@
             display: flex; flex-direction: column; align-items: center;
         }
         .dice-wrap .dice-card { max-width: 100%; }
-        .dice-reactions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+        .dice-wrap .dice-card { position: relative; }
+        /* 已点出来的 reaction 贴着卡片左边排 */
+        .dice-reactions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-start; align-self: stretch; }
         .dice-reactions:not(:empty) { margin-top: 3px; }
         .dice-reaction {
-            font-size: 11px; padding: 1px 7px; border-radius: 10px; cursor: pointer;
+            display: inline-flex; align-items: center; gap: 3px;
+            padding: 1px 7px 1px 5px; border-radius: 12px; cursor: pointer;
             background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); color: #cdd6e0;
         }
+        .dice-reaction-emoji { font-size: 16px; line-height: 1.2; }
+        .dice-reaction-count { font-size: 10px; }
         .dice-reaction.mine { background: rgba(52,152,219,0.3); border-color: rgba(52,152,219,0.7); }
         .dice-reaction:disabled { cursor: default; }
+        /* 悬停 0.3s 渐入，浮在卡片内部最下面一行的正中 */
         .dice-react-picker {
-            display: none; position: absolute; top: calc(100% - 4px); z-index: 6;
+            display: flex; position: absolute; z-index: 6;
+            bottom: 4px; left: 50%; transform: translateX(-50%);
+            opacity: 0; visibility: hidden; transition: opacity 0.3s, visibility 0.3s;
             padding: 3px 5px; gap: 2px; border-radius: 14px;
             background: rgba(20,26,34,0.96); border: 1px solid rgba(255,255,255,0.18);
             box-shadow: 0 6px 18px rgba(0,0,0,0.5);
         }
-        /* 最后一条往上浮：往下会被聊天区的滚动边界裁掉 */
-        .dice-wrap:last-child .dice-react-picker { top: auto; bottom: calc(100% - 4px); }
-        .dice-wrap:hover .dice-react-picker { display: flex; }
+        .dice-wrap:hover .dice-react-picker { opacity: 1; visibility: visible; }
         .dice-react-picker button {
             font-size: 16px; line-height: 1; padding: 3px; border: none; border-radius: 6px;
             background: none; cursor: pointer; transition: transform 0.1s;
@@ -2531,7 +2537,9 @@
             const mine = who.includes(userName) ? ' mine' : '';
             return `<button type="button" class="dice-reaction${mine}"` +
                 ` data-emoji="${escapeAttr(r.emoji)}" title="${escapeAttr(who.join('、'))}"` +
-                (canReact ? '' : ' disabled') + `>${r.emoji} ${who.length}</button>`;
+                (canReact ? '' : ' disabled') +
+                `><span class="dice-reaction-emoji">${r.emoji}</span>` +
+                `<span class="dice-reaction-count">${who.length}</span></button>`;
         }).join('');
     }
 
@@ -2552,7 +2560,8 @@
             picker.innerHTML = DICE_REACTIONS.map(r =>
                 `<button type="button" data-emoji="${escapeAttr(r.emoji)}" title="${escapeAttr(r.title)}">${r.emoji}</button>`
             ).join('');
-            wrap.appendChild(picker);
+            // 浮在卡片内部最下面一行，所以挂在卡片上（卡片是 position: relative）
+            card.appendChild(picker);
         }
         wrap.addEventListener('click', (e) => {
             const btn = e.target.closest('button[data-emoji]');
