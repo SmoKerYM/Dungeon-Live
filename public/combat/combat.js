@@ -13,7 +13,7 @@
 
     let ctx = null;
     let banner = null;
-    let view = null;   // 最近一次 combat:sync：{ active, ac, acSet, revealAc }
+    let view = null;   // 最近一次 combat:sync / joinSuccess：{ active, ac, acSet, revealAc }
     let acTimer = null;
     const AC_SYNC_DELAY_MS = 200;
 
@@ -21,6 +21,7 @@
      * @param {object} opts
      * @param {object} opts.socket
      * @param {HTMLElement} opts.panelEl 聊天窗（#panel-chat），banner 插在它的标题栏下面
+     * @param {HTMLElement} [opts.railBtn] 底栏的「战斗」按钮（仅 DM），战斗中标红
      * @param {boolean} opts.isDM
      * @param {(s: string) => string} opts.escapeHtml
      * @param {(msg: string) => void} opts.addSystemMessage 在聊天里插一条系统提示
@@ -79,6 +80,7 @@
             ctx.addSystemMessage(next.active ? '⚔️ 战斗开始' : '🕊️ 战斗结束');
         }
         ctx.panelEl.classList.toggle('in-combat', !!next.active);
+        if (ctx.railBtn) ctx.railBtn.classList.toggle('active', !!next.active);
         render();
     }
 
@@ -114,5 +116,10 @@
         banner.innerHTML = '<span class="combat-title">⚔️ 战斗中</span>' + body;
     }
 
-    window.Combat = { init, sync };
+    /** 现在是不是在战斗轮里（底栏「战斗」按钮据此决定是开战还是结束） */
+    function isActive() {
+        return !!(view && view.active);
+    }
+
+    window.Combat = { init, sync, isActive };
 })();

@@ -77,7 +77,7 @@
             pointer-events: none;   /* 整条横跨屏幕，别挡住地图 */
         }
         #bottom-bar > * { pointer-events: auto; }
-        #chat-rail-btn {
+        #chat-rail-btn, #combat-rail-btn {
             position: relative;
             display: flex; align-items: center; gap: 8px;
             height: 44px; padding: 0 20px;
@@ -91,6 +91,9 @@
         }
         #chat-rail-btn:hover, #chat-rail-btn.open { background: rgba(38,42,58,0.86); color: #fff; transform: translateY(-2px); }
         #chat-rail-btn.pinned { border-color: rgba(241,196,15,0.75); color: #f1c40f; }
+        #combat-rail-btn:hover { background: rgba(38,42,58,0.86); color: #fff; transform: translateY(-2px); }
+        /* 战斗中：红色，提醒 DM 再点一下是结束 */
+        #combat-rail-btn.active { background: rgba(192,57,43,0.85); border-color: rgba(231,76,60,0.9); color: #fff; }
         /* 被 @ 时的红点提示 */
         #chat-badge {
             display: none; position: absolute; top: -5px; right: -5px;
@@ -1278,6 +1281,10 @@
 
 <!-- 底部中央：聊天 + DM 工具条 -->
 <div id="bottom-bar">
+    <!-- DM 专用：没在战斗时点它 = 打开聊天并进入战斗轮；战斗中点它 = 结束战斗（不动聊天窗） -->
+    <button id="combat-rail-btn" class="dm-only" onclick="toggleCombatFromRail()" title="进入 / 结束战斗轮">
+        <span>⚔️</span><span>战斗</span>
+    </button>
     <button id="chat-rail-btn" data-panel="panel-chat">
         <span>💬</span><span>聊天</span><span id="chat-badge"></span>
     </button>
@@ -3205,6 +3212,19 @@
             if (panelEl(panelId).matches(':hover') || triggerEl(panelId).matches(':hover')) return;
             hidePanel(panelId);
         }, HIDE_DELAY));
+    }
+
+    // 底栏「战斗」按钮（仅 DM）：战斗中 → 结束战斗，聊天窗开着关着都不动；
+    // 不在战斗 → 打开并固定聊天窗，再进入战斗轮
+    function toggleCombatFromRail() {
+        if (!isDM || !window.Combat) return;
+        if (Combat.isActive()) {
+            socket.emit('combat:end');
+            return;
+        }
+        showPanel('panel-chat');
+        setPinned('panel-chat', true);
+        socket.emit('combat:start');
     }
 
     function togglePin(panelId) {
@@ -6315,6 +6335,7 @@
     Combat.init({
         socket,
         panelEl: document.getElementById('panel-chat'),
+        railBtn: document.getElementById('combat-rail-btn'),
         isDM,
         escapeHtml,
         addSystemMessage
