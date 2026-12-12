@@ -5,7 +5,7 @@
 **版权所有 © 2026 Mingwei Yan。保留所有权利。**
 
 ![DND 跑团工具界面](https://img.shields.io/badge/状态-生产就绪-green)
-![Node.js](https://img.shields.io/badge/Node.js-18+-green)
+![Node.js](https://img.shields.io/badge/Node.js-22.9+-green)
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-4.8+-blue)
 ![License](https://img.shields.io/badge/许可证-个人使用-blue)
 
@@ -23,7 +23,7 @@
 
 ### 🪟 全屏地图 + 悬浮界面
 - **地图占满整屏** - 没有侧边栏、没有顶部 Tab，Konva 网格世界铺满整个视口
-- **液态贴墙按钮** - 屏幕左侧从上到下依次是 地图 / 玩家 / NPC（仅 DM）/ 笔记；右侧是 角色卡 / 骰子。鼠标悬浮时按钮像液体一样被拉长（按钮本身不消失），同时弹出磨砂圆角浮动窗口
+- **液态贴墙按钮** - 屏幕左侧从上到下依次是 地图 / 玩家 / NPC（仅 DM）/ 笔记 / 前情；右侧是 角色卡 / 骰子；底部正中是 战斗（仅 DM）/ 聊天 和 DM 工具条。鼠标悬浮时按钮像液体一样被拉长（按钮本身不消失），同时弹出磨砂圆角浮动窗口
 - **悬浮延迟** - 需在按钮上停留 350ms 才展开，鼠标只是路过不会触发；移开 300ms 后收起，这段宽限刚好够鼠标从按钮挪进窗口（挪进去就不会收）
 - **固定后按钮缩回** - 窗口固定后对应按钮缩回只剩图标（保留黄色描边），窗口自己已有标题；再悬浮依然展开成「图标 + 文字」
 - **固定逻辑** - 没有单独的「固定」按钮：**点呼出按钮**、**跟窗口里的内容交互**（点击、聚焦输入框）或**拖动窗口**即视为固定；**点窗口的 ✕** 或**再点一次那个呼出按钮**则取消固定并收起。固定中的窗口边框会泛黄
@@ -56,7 +56,7 @@
 - **HP 同步显示** - 玩家浮动窗口实时显示角色血量，悬停棋子也可查看
 
 ### 🖌️ 绘图工具
-- **DM 悬浮工具条** - Canvas 左上角竖向工具条（仅 DM 可见）：移动 / 画笔 / 矩形 / 橡皮 / 迷雾 / 撤销 / 重做
+- **DM 工具条** - 屏幕底部横排（仅 DM 可见）：移动 / 画笔 / 矩形 / 橡皮 / 迷雾 / 撤销 / 重做
 - **颜色选择器** - 画笔和矩形工具激活时右侧展开颜色面板（黑/白/红/绿 + 自定义）；末次颜色持久化到服务端 `data/ui_prefs.json`
 - **自由笔迹** - 画笔工具在世界坐标上自由绘画，不吸附，实时广播
 - **矩形工具** - 四顶点吸附到网格的方框绘制
@@ -72,7 +72,7 @@
 - **迷雾工具** - DM 在工具条激活迷雾工具，拖拽绘制矩形遮罩覆盖地图区域
 - **视觉分层** - DM 看到浅灰半透明矩形（可透视地图内容）；玩家看到深色马赛克，完全遮挡下方内容
 - **交互** - DM 双击迷雾矩形即可删除（揭示下方地图）；玩家无法操作迷雾
-- **绑定联动** - 迷雾随所在地图移动/缩放同步位移（基于 8-C 强制联动，无需 isBound 开关）
+- **绑定联动** - 迷雾随所在地图移动/缩放同步位移（始终跟随，不受绑定开关影响）
 - **持久化** - 服务器重启后保留（`world.fogRects` 随世界状态落盘）
 - **撤销支持** - Ctrl+Z 可撤销添加/删除迷雾操作
 
@@ -86,9 +86,11 @@
 - **紧凑布局** - 六大属性 3×2 网格（属性值与调整值同格），血量／熟练加值上提到顶部一行，豁免与技能分栏，高度较早期整页版本砍掉三分之一以上
 - **特质记录** - 支持添加多条角色特质（名称+详细描述）
 - **熟练项加值** - 自动计算熟练项加成
+- **护甲（AC）** - 顶栏「血量」和「熟练加值」之间，老卡默认 12
 - **AI 一句话总结** - 角色名右侧由 DeepSeek 读取该角色的属性／熟练／豁免／技能／专长，生成一句「xxx 是一个……的人，ta 十分擅长……」，提醒玩家自己这个角色擅长做什么。结果带指纹缓存写进角色卡，只有影响结论的字段变了才会重新生成（改血量不会触发）。需要服务端配置 `DEEPSEEK_API_KEY`，密钥不会下发到浏览器
 - **数据持久化** - 角色卡保存到 JSON 文件
 - **自动加载** - 玩家自动加载同名角色卡
+- **删除（仅 DM）** - 角色卡列表每行一个小红 ✕，点第一下变成「确认删除？」，3 秒内再点才真的删；主角卡（默认 V / 艾琳 / Forsyth / 禾易苇，可用环境变量 `PROTECTED_CHARACTERS` 调整）显示 🔒，谁都删不掉
 
 ### 📝 共享笔记
 - **实时协作编辑** - 所有用户可同时编辑笔记
@@ -100,6 +102,7 @@
 - **聊天框掷骰** - 输入 `/d20`、`/2d6+3` 等指令自动掷骰，显示完整拆解式
 - **结果广播** - 投掷结果实时广播给所有玩家
 - **结果卡片** - 掷骰在聊天里显示为独立卡片（投掷者、表达式、拆解过程、大号结果），不再混在系统提示里；单颗 d20 投出 20/1 会标记**大成功**（绿）／**大失败**（红）
+- **Reaction** - 鼠标悬停骰子卡片（iPad / iPhone 长按）弹出表情条：❓ ❗ 😂 🫳 😡 💀 🍀 🤡 🙏。每人每张卡只留一个表情：点别人已经点出来的就是跟一个，再点自己那个就取消（和 Telegram 一样）
 
 ### 💬 聊天系统
 - **实时聊天** - 支持文本消息交流
@@ -116,37 +119,43 @@
 - **滚动不被打断** - 正在往上翻历史时新消息不会强行把你拉到底部，改为浮出「↓ 有新消息」，点一下才跳转
 - **输入历史** - 输入框支持 ↑/↓ 调出发过的内容（像终端一样），重复投骰只需 ↑ + 回车；存在 sessionStorage 里，刷新页面不丢
 
+### 🎙️ 语音掷骰与 @ai
+- **按住说话** - 聊天输入框旁的麦克风按钮：按住复述 DM 让你做的检定（「带优势的隐匿」「过魅力豁免」「撬个锁」「用匕首命中投」），松开后服务端识别，按你的角色卡算调整值、掷 d20，在聊天里发一张带标签的卡片
+- **打字也行** - 聊天框输入 `@ai 带优势的隐匿`，走同一条识别链路，不需要麦克风
+- **先预览再投** - 识别结果先只给你自己看：把握大时 1.5 秒倒计时自动投（可取消），没把握时要点一下才投
+- **卡片写明理由** - 命中投逐项写出「15 + 3 敏捷（刀类·力敏取高）+ 2 熟练（刀类·默认熟练）= 20」并附上识别出来的原话，任何人只看卡片就能复核；伤害骰按武器自动跟着投（大成功骰子翻倍、大失败不投）
+- **规则优先、AI 兜底** - 常见说法用规则表判（不花钱、不乱猜），判不出来才问 DeepSeek；AI 只判「是哪种检定」，掷骰和算数都在服务端
+- 语音需要服务端配置 `ASR_API_KEY`，AI 兜底需要 `DEEPSEEK_API_KEY`；没有同名角色卡的玩家用不了
+
+### ⚔️ 战斗轮（DM）
+- **开战** - 点底栏「⚔️ 战斗」，或用语音 / `@ai` 说「战斗开始」：聊天窗变成战斗配色、顶部出现「⚔️ 战斗中」，所有人都看得到
+- **怪物 AC** - 在顶部填，或说「怪物 AC 15」，改完 0.2 秒自动同步；勾上「告知玩家」玩家才看得到数值
+- **自动判命中** - 战斗中的命中投直接标「命中 / 未命中」（天然 20 必中、天然 1 必失）；未命中的伤害照投但整行变灰。AC 没公开时玩家也能看到命中与否，只是看不到数值
+- **结束** - 再点「战斗」、顶部的 ✕，或说「结束战斗」
+
+### 📜 前情提要
+- **DM 口述** - 左侧「前情」按钮，DM 点「开始录制」讲之前发生了什么，讲完再点一次
+- **AI 整理** - 结合人名对照表和世界观背景，整理成左边的剧情正文 + 右边的重要人物表；再录一次会在现有内容上修订（续写、补充、纠正都行），而不是一直往后追加
+- **可以手改** - DM 能直接改文字，玩家只读
+- **失败可重试** - 转写先存盘，AI 整理失败时点「重试总结」，不用再讲一遍
+
+### 📱 iPad / iPhone
+- 双指捏合缩放和平移地图（不会把整个页面放大）
+- 长按骰子卡片弹出表情条
+
 ## 🚀 快速开始
 
 ### 环境要求
-- Node.js 18 或更高版本
-- npm 或 yarn
+- Node.js 22.9 或更高（启动脚本用到 `--env-file-if-exists`）
+- 跑测试需要本机装有 Google Chrome
 
-### 安装步骤
-
-1. **克隆项目**
-   ```bash
-   git clone <repository-url>
-   cd coc_app
-   ```
-
-2. **安装依赖**
-   ```bash
-   npm install
-   ```
-
-3. **启动开发服务器**
-   ```bash
-   npm run dev
-   ```
-
-4. **访问应用**
-   - 打开浏览器访问 `http://localhost:3000`
-   - 首次访问会显示登录页面
-
-### 生产部署
+### 安装与启动
 ```bash
-npm start
+git clone <repository-url>
+cd coc_app
+npm install
+cp .env.example .env   # 可选：填 DEEPSEEK_API_KEY / ASR_API_KEY；不填也能用，只是没有 AI 相关功能
+npm run dev            # 打开 http://localhost:3000，改代码会自动重启
 ```
 
 ## 🎮 使用指南
@@ -173,6 +182,8 @@ npm start
 - **战争迷雾**：激活迷雾工具，拖拽绘制遮罩矩形；双击迷雾矩形删除
 - **NPC 管理**：点击 NPC 颜色块生成，双击 NPC 删除
 - **撤销/重做**：Ctrl+Z / Ctrl+Shift+Z，或点击工具条中的撤销/重做按钮
+- **战斗轮**：底栏「⚔️ 战斗」开始 / 结束，顶部填怪物 AC，决定要不要告知玩家
+- **前情提要**：左侧「前情」按钮，点「开始录制」口述，再点一次结束
 - **视口控制**：滚轮缩放（0.2x~5x），移动工具下拖动空白处平移
 
 #### 玩家操作
@@ -180,6 +191,7 @@ npm start
 - **移动棋子**：拖动自己颜色的棋子（松手自动对齐网格）
 - **生成棋子**：左侧「玩家」按钮展开后，点自己颜色的那一行
 - **投掷骰子**：点击右侧骰子栏，或在聊天框输入掷骰指令
+- **语音 / 打字掷骰**：按住聊天框旁的麦克风说要投什么，或输入 `@ai 带优势的隐匿`
 - **编辑角色卡**：右侧「角色卡」按钮展开浮动窗口
 
 #### 聊天框掷骰语法
@@ -194,179 +206,39 @@ npm start
 
 > 投过一次之后，在输入框按 ↑ 调出上一条再回车即可重投，不必重新打字。
 
-## 🏗️ 项目结构
+## 🛠️ 开发
 
-```
-coc_app/
-├── server.js              # 主服务器文件 (Express + Socket.IO)
-├── package.json           # 项目依赖配置
-├── nodemon.json           # 热重载监听配置（忽略 data/）
-├── .env.example           # 环境变量模板（DEEPSEEK_API_KEY 等），.env 本身不入库
-├── CLAUDE.md              # 面向 AI 助手的项目约定与实现要点
-├── README.md              # 项目说明文档（中文）
-├── public/                # 静态文件目录
-│   ├── index.html         # 登录页面
-│   └── game.html          # 主游戏界面 (CSS+JS+Konva 内联)
-├── data/                  # 数据存储目录（已加入 .gitignore，仅本地开发快照）
-│   ├── characters.json        # 角色卡数据
-│   ├── characters_notes.json  # 登场人物记录
-│   ├── chat_history.json      # 聊天/骰子历史（最近 100 条）
-│   ├── map_assets.json        # 地图图片资产（Base64）
-│   ├── world.json             # 世界状态（地图实例、棋子、笔迹、迷雾等）
-│   ├── ui_prefs.json          # DM 绘图颜色偏好 + 各用户的浮动窗口布局（layouts，按边锚点存储）
-│   └── notes.txt              # 共享笔记
-└── images/                # （已废弃）
-```
+- 服务端 `server.js` 只做装配，各功能在 `lib/<功能>/`；前端 `public/game.html` 是 HTML 骨架，脚本和样式在 `public/game/`；前后端共用的表格和排版在 `shared/`。没有构建步骤，改完刷新即可
+- 代码约定、Socket 事件表、数据模型见 [CLAUDE.md](CLAUDE.md)，各功能的细则在对应目录下的 `CLAUDE.md`
+- `npm test`：语音掷骰用例 + Socket 事件配对检查 + 冒烟测试（自动开 DM 和玩家两个浏览器页面把主要功能走一遍；用独立端口和临时数据，不碰本地 `data/`，也不调 AI 接口）
 
-## 🔧 技术架构
+## 🚢 部署
 
-### 后端技术栈
-- **Node.js** - JavaScript 运行时
-- **Express 5** - Web 服务器框架
-- **Socket.IO 4** - 实时双向通信
-- **文件系统** - JSON/文本文件持久化
+### Render（当前线上环境）
+1. Web Service 连接 GitHub 仓库，启动命令 `npm start`
+2. **必须**挂载 Persistent Disk 到 `/data`，并设置 `NODE_ENV=production`——生产环境所有数据读写的是 `/data`，与仓库里的 `data/` 无关（`data/` 已加入 `.gitignore`，只是本地开发用的快照）
+3. Environment 里按需添加：`DEEPSEEK_API_KEY`（AI 总结 / 语音兜底 / 前情提要）、`ASR_API_KEY`（语音掷骰 / 前情录音）、`PROTECTED_CHARACTERS`（不可删除的角色卡，逗号分隔）、`DISCONNECT_GRACE_MS`（掉线宽限期，默认 120000）
+4. 推送到 main 会自动重新部署；服务端收到部署发来的 SIGTERM 时会先把还没写盘的数据写完再退出
 
-### 前端技术栈
-- **原生 HTML/CSS/JavaScript** - 无框架依赖
-- **Konva.js 9** - 网格世界渲染（地图实例、棋子、NPC、笔迹、矩形）
-- **Session Storage** - 客户端状态管理
-
-### 架构特点
-- **服务端世界权威**：`gameState.world` 为唯一数据源，所有 mutation 经由 Socket 事件，DM Guard 保护
-- **独立视口**：缩放/平移仅本地生效，不广播
-- **服务端 undo/redo**：操作历史在服务端维护，撤销/重做结果广播给所有人
-
-## 📊 数据模型
-
-### 游戏状态（server.js gameState）
-```javascript
-{
-  dm: { socketId, name },
-  players: Map<socketId, { name, color, role, online }>,   // online=false 表示在宽限期内
-  notes: "string",
-  characterNotes: [{ name, info }],
-  // to/toRole 存在时为私聊，仅发送者与接收者可见（含历史回放）
-  chatHistory: [{ type: 'chat'|'dice', name, role, ..., to?, toRole?, timestamp }],  // 最多 100 条
-  mapAssets: { "asset_xxx": { base64, originalWidth, originalHeight } },
-  uiPrefs: {
-    penColor: "#cc0000",
-    rectColor: "#cc0000",
-    // 浮动窗口位置按用户名分桶；ax/ox、ay/oy 是「贴哪条边 + 到该边的距离」，
-    // 这样改浏览器缩放比例也不会跑位。x/y 是同时写入的旧字段，仅供人读
-    layouts: { "<用户名>": { "<panelId>": { ax, ox, ay, oy, pinned, x, y } } }
-  },
-  world: {
-    placedMaps:   [{ id, assetId, gridX, gridY, gridWidth, isLocked, isBound }],
-    tokens:       [{ id, color, gridX, gridY }],
-    npcs:         [{ id, gridX, gridY, color }],
-    freeDrawings: [{ id, points: [x,y,...], color, strokeWidth }],
-    rects:        [{ id, gridX, gridY, gridW, gridH, color, strokeWidth }],
-    fogRects:     [{ id, x, y, w, h }]
-  }
-}
-```
-
-> **坐标系**：1 格 = 50px（zoom=1），所有对象使用 `gridX/gridY` 浮点坐标。
-
-### 角色卡结构
-```javascript
-{
-  name: "角色名",
-  hp: { cur: 10, max: 10 },
-  proficiencyBonus: 2,
-  attributes: { strength, dexterity, constitution, intelligence, wisdom, charisma },
-  savingThrows: ["dexterity"],  // 最多 2 个
-  skills: ["stealth"],          // 最多 4 个
-  feats: [{ name: "特质名", description: "详细描述" }],
-  // DeepSeek 生成的一句话总结；fingerprint 是影响结论那些字段的哈希，
-  // 只有它变了才重新调用 API（改血量不会触发）
-  aiSummary: { text: "……", fingerprint: "……", at: 1758800000000 }   // 可选
-}
-```
-
-## 🔌 Socket.IO 事件
-
-### 客户端 → 服务端
-| 命名空间 | 事件 |
-|----------|------|
-| Auth | `join`, `selectColor`, `player:leave` |
-| Layout | `layout:save`（按用户名保存浮动窗口锚点 / 固定状态）|
-| MapAsset | `mapAsset:upload`, `mapAsset:fetch`, `mapAsset:remove` |
-| PlacedMap | `placedMap:add`, `placedMap:move`, `placedMap:resize`, `placedMap:setLock`, `placedMap:setBound`, `placedMap:remove` |
-| Token | `token:spawn`, `token:move`, `token:clearAll` |
-| NPC | `npc:spawn`, `npc:move`, `npc:remove`, `npc:clearAll` |
-| Draw | `draw:freeStroke`, `draw:rect`, `draw:liveStroke`, `draw:remove`, `draw:clearAll` |
-| Fog | `fog:add`, `fog:remove` |
-| History | `history:undo`, `history:redo` |
-| Character | `character:list`, `character:load`, `character:save`, `character:setHp`, `character:summarize` |
-| Other | `chat:message`（payload `{ message, to }`，`to` 为玩家名时是私聊）, `dice:roll`, `notes:update`, `characterNotes:update`, `uiPrefs:save` |
-
-### 服务端 → 客户端
-| 事件 | 说明 |
-|------|------|
-| `joinSuccess` | 加入成功，含完整世界状态快照 |
-| `mapAsset:uploaded` | 资产上传确认 |
-| `mapAsset:fetched` | 返回 Base64 资产数据 |
-| `mapAsset:removed` | 资产删除广播 |
-| `placedMap:added/moved/resized/lockSet/boundSet/removed` | 地图实例变更广播 |
-| `fog:added/removed` | 迷雾矩形变更广播 |
-| `token:spawn/move/clearAll/remove` | 棋子状态广播 |
-| `npc:spawn/move/remove/clearAll` | NPC 状态广播 |
-| `draw:freeStroke/rect/liveStroke/remove/clearAll` | 绘图广播 |
-| `world:sync` | undo/redo 后完整世界快照广播 |
-| `dice:result` | 骰子结果广播（含 timestamp，与历史回放渲染一致）|
-| `roster:sync` | 在线名单广播 `[{ name, role, color, online }]` |
-| `chat:message` | 聊天消息；私聊时带 `to`/`toRole`，只发给发送者与接收者 |
-| `chat:error` | 私聊失败（对方不在线 / 私聊自己），仅回发送者 |
-| `chat:notice` | 提示发送者：对方正在宽限期内，重连后会收到 |
-| `characterNotes:sync` | 登场人物记录广播 |
-| `character:hpUpdated` | 血量变更广播 |
-| `character:summary` | AI 一句话总结结果（或未配置密钥的错误）|
-
-## 🚢 部署选项
-
-### 本地开发
-```bash
-npm run dev  # 使用 nodemon 热重载
-```
-
-### 生产环境
-```bash
-npm start    # 使用 node 运行
-```
-
-### 云平台部署
-
-#### Render（推荐）
-1. 创建 Web Service，连接 GitHub 仓库
-2. **必须**挂载 Persistent Disk 到 `/data`，并设置 `NODE_ENV=production`，否则重启后数据丢失
-   - 生产环境所有数据读写的是持久盘 `/data`，与仓库里的 `data/` 无关；`data/` 已加入 `.gitignore`，只是本地开发用的快照
-3. 如需角色卡 AI 总结，在 Environment 里加 `DEEPSEEK_API_KEY`
-
-#### Railway
-```bash
-npm install -g @railway/cli && railway login && railway init && railway up
-```
-
-#### AWS EC2
-1. 启动 t2.micro 实例，安装 Node.js
-2. 使用 PM2 保持进程运行，配置 Nginx 反向代理
+其他能长期运行 Node 的地方都可以：`npm start`，并保证数据目录可写、重启后不丢。
 
 ## 🔒 安全说明
 
-- **DM 密码保护**：DM 角色需要密码 `12138`
-- **权限隔离**：服务端所有 DM 操作均有 Guard 保护，玩家无法触发
-- **会话管理**：使用 sessionStorage 管理用户状态
+- **DM 密码**：DM 登录需要密码 `12138`（写在服务端）
+- **权限隔离**：服务端所有 DM 操作都有身份校验，玩家无法触发；主角卡不可删除也是服务端拦截
+- **密钥不出服务端**：DeepSeek 和 ASR 的 key 只存在于服务端环境变量，浏览器拿不到，也不会直连 ASR
+- **会话管理**：用 sessionStorage 记住身份，没有账号系统，名字就是身份
 
 ## 🐛 故障排除
 
-1. **无法连接服务器** — 检查 `npm run dev` 是否运行，检查防火墙端口 3000
-2. **地图上传失败** — 确保图片不超过 50MB，格式支持 JPG/PNG
-3. **实时同步延迟** — 检查网络连接
-4. **角色卡无法保存** — 检查 `data/` 目录写入权限，角色名不能为空
-5. **生产环境重启后世界状态丢失** — 确认 `/data` 挂载了 Persistent Disk
-6. **AI 总结显示「服务端未配置 DEEPSEEK_API_KEY」** — 本地把密钥写进 `.env`（参考 `.env.example`），线上在 Render 的 Environment Variables 里添加
-7. **改了代码但页面没变化** — 所有 CSS/JS 都内联在 HTML 里，浏览器缓存住 HTML 就等于冻结整个前端；服务端已对 `.html` 下发 `Cache-Control: no-cache`，若仍异常请强制刷新
+1. **无法连接服务器** — 检查 `npm run dev` 是否在运行、3000 端口是否被占用
+2. **地图上传失败** — 图片不要超过 50MB，格式用 JPG/PNG
+3. **角色卡无法保存** — 角色名不能为空；本地检查 `data/` 目录写入权限
+4. **生产环境重启后数据丢失** — 确认 `/data` 挂载了 Persistent Disk、设置了 `NODE_ENV=production`
+5. **AI 总结显示「服务端未配置 DEEPSEEK_API_KEY」** — 本地把密钥写进 `.env`（参考 `.env.example`），线上在 Render 的 Environment 里添加
+6. **麦克风按钮是灰的** — 服务端没配 `ASR_API_KEY`，或你没有同名角色卡；另外浏览器只在 HTTPS 或 localhost 下允许用麦克风
+7. **语音 / @ai 提示「AI 判定服务暂时不可用」** — DeepSeek 调不通（key 没配或网络问题）；规则能判的说法照样能用
+8. **改了代码但页面没变化** — 服务端对所有 html / js / css 都下发 `Cache-Control: no-cache`，正常刷新就会拿到新版本；仍不对的话强制刷新
 
 ## 📄 版权与许可证
 

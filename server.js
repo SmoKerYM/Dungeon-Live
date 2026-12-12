@@ -39,6 +39,8 @@ const staticOptions = {
     if (/\.(html|js|css)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
   }
 };
+// public/ 下各目录的 CLAUDE.md 是给开发看的说明，不对外提供
+app.use((req, res, next) => (req.path.toLowerCase().endsWith('.md') ? res.status(404).end() : next()));
 app.use(express.static(path.join(__dirname, 'public'), staticOptions));
 // 前后端共用的纯数据 / 纯函数（服务端直接 require 同一批文件）
 app.use('/shared', express.static(path.join(__dirname, 'shared'), staticOptions));
