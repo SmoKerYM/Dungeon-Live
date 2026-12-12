@@ -339,6 +339,37 @@ console.log('\n【可观测性：伤害明细行（假设两颗骰子是 5 和 6
         (line === expected ? '' : `\n      期望 ${expected}`));
 });
 
+// 战斗轮：DM 的口令解析（lib/combat）与命中判定（天然 20 必中、天然 1 必失）
+console.log('\n【战斗轮：DM 口令】');
+{
+  const { parseDmCommand, isHit } = require('../lib/combat');
+  [
+    ['战斗开始',                [{ action: 'start' }]],
+    ['进入战斗轮',              [{ action: 'start' }]],
+    ['进入战斗，怪物 AC 15',    [{ action: 'start' }, { action: 'setAc', ac: 15 }]],
+    ['怪物AC改成十八',          [{ action: 'setAc', ac: 18 }]],
+    ['护甲等级二十',            [{ action: 'setAc', ac: 20 }]],
+    ['ac 12',                   [{ action: 'setAc', ac: 12 }]],
+    ['公开AC',                  [{ action: 'reveal', reveal: true }]],
+    ['不让玩家知道',            [{ action: 'reveal', reveal: false }]],
+    ['结束战斗轮',              [{ action: 'end' }]],
+    ['战斗结束',                [{ action: 'end' }]],
+    ['今天天气不错',            []]
+  ].forEach(([text, expected]) => {
+    const got = parseDmCommand(text);
+    const ok = JSON.stringify(got) === JSON.stringify(expected);
+    check(ok, `「${text}」→ ${JSON.stringify(got)}` + (ok ? '' : `\n      期望 ${JSON.stringify(expected)}`));
+  });
+  [
+    [20, 21, 25, true,  '天然 20 必中（即使低于 AC）'],
+    [1,  30, 10, false, '天然 1 必失（即使高于 AC）'],
+    [12, 15, 15, true,  '等于 AC 算命中'],
+    [11, 14, 15, false, '低于 AC 未命中']
+  ].forEach(([kept, total, ac, expected, desc]) => {
+    check(isHit(kept, total, ac) === expected, `${desc}：d20=${kept} 总值 ${total} vs AC ${ac}`);
+  });
+}
+
 console.log(`\n通过 ${pass} / ${pass + fail}`);
 
 // 用例表也导出去，方便把同一份期望值灌进聊天框的 @ai 文字通道做端到端比对

@@ -42,7 +42,7 @@
      * @param {object} opts
      * @param {object} opts.socket          已连接的 socket.io 客户端
      * @param {HTMLElement} opts.mountEl     挂载点（聊天输入框旁的空容器）
-     * @param {boolean} opts.isDM            DM 不用这个功能（没有同名角色卡）
+     * @param {boolean} opts.isDM            DM 没有角色卡：他的语音 / @ai 是战斗轮口令（服务端分流）
      * @param {() => object|null} opts.getMyCharacter 取「与自己同名的那张角色卡」的 getter；
      *        必须是 getter，因为 myCharacter 会在运行中被重新赋值
      * @param {() => boolean} opts.getEnabled 服务端有没有配 ASR key（joinSuccess 的 voiceRollEnabled）；
@@ -66,6 +66,12 @@
             if (rec || starting) teardownRecording();
             hidePartial();
             showError(data && data.message);
+        });
+        // voice:info（Server → Client）DM 口令的执行回执（「怪物 AC 设为 15」）
+        ctx.socket.on('voice:info', (data) => {
+            if (rec || starting) teardownRecording();
+            hidePartial();
+            showError(data && data.message, true);
         });
         // voice:partial（Server → Client）边说边出的中间结果
         ctx.socket.on('voice:partial', (data) => showPartial(data && data.text));
@@ -108,8 +114,9 @@
             (ctx.getEnabled && !ctx.getEnabled() ? '服务端未配置语音识别' : '');
 
         micBtn.disabled = !!reason;
-        micBtn.title = reason || '按住说话：说出你要做的检定';
-        micBtn.style.display = ctx.isDM ? 'none' : '';
+        micBtn.title = reason || (ctx.isDM
+            ? '按住说话：战斗开始 / 怪物 AC 15 / 公开 AC / 结束战斗'
+            : '按住说话：说出你要做的检定');
     }
 
     /**
@@ -119,7 +126,7 @@
      */
     function textRollReason() {
         if (!ctx) return '语音掷骰未初始化';
-        if (ctx.isDM) return 'DM 不需要掷骰检定';
+        if (ctx.isDM) return '';   // DM 走战斗轮口令，不需要角色卡
         if (ctx.getMyCharacter && !ctx.getMyCharacter()) return '未找到与你同名的角色卡';
         return '';
     }
@@ -146,7 +153,9 @@
 
         const content = String(text || '').trim();
         if (!content) {
-            showError('@ai 后面写上要投什么，例如「@ai 带优势的隐匿」');
+            showError(ctx.isDM
+                ? '@ai 后面写上口令，例如「@ai 战斗开始」「@ai 怪物 AC 15」'
+                : '@ai 后面写上要投什么，例如「@ai 带优势的隐匿」');
             return false;
         }
         ctx.socket.emit('voice:text', { text: content, via: 'text' });
@@ -268,16 +277,17 @@
     }
 
     /**
-     * 显示一条中文错误提示（没听清是哪项豁免 / 没听懂 / 没有同名角色卡）。
+     * 显示一条中文提示（没听清是哪项豁免 / 没听懂 / 没有同名角色卡）。
      * @param {string} message
+     * @param {boolean} [isInfo] true = 成功回执（绿色），不是错误
      */
-    function showError(message) {
+    function showError(message, isInfo) {
         if (!ctx || !message) return;
         dismiss();
 
         const esc = ctx.escapeHtml || (s => String(s));
         const el = document.createElement('div');
-        el.className = 'vr-preview vr-error';
+        el.className = 'vr-preview vr-error' + (isInfo ? ' vr-info' : '');
         el.innerHTML =
             `<div class="vr-preview-error-text">${esc(message)}</div>`;
         ctx.mountEl.appendChild(el);

@@ -96,6 +96,9 @@
 /* 出错提示（没听清是哪项豁免 / 没听懂 / 没有同名角色卡） */
 .vr-preview.vr-error { border-color: rgba(231, 76, 60, 0.55); }
 .vr-preview-error-text { font-size: 12px; color: #e74c3c; }
+/* DM 战斗轮口令的成功回执 */
+.vr-preview.vr-info { border-color: rgba(46, 204, 113, 0.55); }
+.vr-preview.vr-info .vr-preview-error-text { color: #2ecc71; }
 
 /* 麦克风按钮：按住说话、松开发送，坐在聊天输入框和发送键之间 */
 .vr-mic {

@@ -52,3 +52,6 @@
     font-size: 10px;
     color: #6b7280;
 }
+
+/* 战斗轮里没打中怪物 AC：伤害照投，但整行变灰，不抢「未命中」的风头 */
+.dice-damage-missed { opacity: 0.38; filter: grayscale(1); }

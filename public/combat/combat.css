@@ -1,0 +1,38 @@
+/*
+ * 战斗轮的样式：聊天窗顶部 banner + 战斗期间的聊天背景。
+ * 骰子卡片上的命中 / 未命中样式在 game.html（和 .dice-card 放一起）。
+ */
+
+/* 战斗中：聊天区换成暗红色调，一眼看出现在在打架 */
+#panel-chat.in-combat { border-color: rgba(231, 76, 60, 0.55); }
+#panel-chat.in-combat #chat-panel-messages {
+    background:
+        radial-gradient(ellipse at top, rgba(192, 57, 43, 0.28), transparent 70%),
+        rgba(60, 10, 10, 0.35);
+}
+
+.combat-banner {
+    flex-shrink: 0;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 6px 12px;
+    background: linear-gradient(90deg, rgba(192, 57, 43, 0.85), rgba(120, 30, 25, 0.85));
+    border-bottom: 1px solid rgba(231, 76, 60, 0.6);
+    font-size: 12px; color: #fdecea;
+}
+.combat-title { font-weight: bold; letter-spacing: 1px; }
+.combat-ac-wrap { display: flex; align-items: center; gap: 6px; }
+/* 刚进战斗还没设 AC：提醒 DM 设一下 */
+.combat-ac-wrap.need { color: #ffe08a; font-weight: bold; animation: combat-pulse 1.4s ease-in-out infinite; }
+@keyframes combat-pulse { 50% { opacity: 0.55; } }
+.combat-ac-input {
+    width: 46px; padding: 2px 4px; border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(0, 0, 0, 0.35);
+    color: #fff; font-size: 12px;
+}
+.combat-ac-set, .combat-end {
+    padding: 2px 8px; border-radius: 4px; cursor: pointer; font-size: 11px;
+    border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(0, 0, 0, 0.25); color: #fff;
+}
+.combat-ac-set:hover, .combat-end:hover { background: rgba(0, 0, 0, 0.45); }
+.combat-reveal-wrap { display: flex; align-items: center; gap: 4px; cursor: pointer; font-size: 11px; }
+.combat-end { margin-left: auto; }

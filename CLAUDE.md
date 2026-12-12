@@ -35,6 +35,8 @@ coc_app/
 │       ├── checklist.json     # 人名对照表（玩家 + NPC/势力，含别名、一句话身份）
 │       ├── world-background.txt # 世界观背景（DM 自行补充）
 │       └── system-prompt.txt  # summarize.js 的 system prompt
+│   └── combat/
+│       └── index.js           # 战斗轮：createCombat({io, filePath, getPlayerBySocketId})；DM 口令解析、命中判定、按身份裁剪 AC
 ├── public/
 │   ├── index.html         # Login page (~229 lines)
 │   ├── game.html          # Main game UI (inline CSS+JS, Konva VTT model)
@@ -47,6 +49,9 @@ coc_app/
 │   └── recap/             # 前情提要（前端）：Recap.init({socket, mountEl, isDM})，渲染 #panel-recap 的内容
 │       ├── recap.js           # 录音复用 /voice-roll/pcm-worklet.js
 │       └── recap.css
+│   └── combat/            # 战斗轮（前端）：Combat.init({socket, panelEl, isDM, escapeHtml, addSystemMessage})，聊天窗顶部 banner
+│       ├── combat.js
+│       └── combat.css
 ├── scripts/
 │   └── test-voice-intent.js   # 离线跑语音掷骰纯函数的用例表（node scripts/test-voice-intent.js）
 ├── data/
@@ -57,6 +62,7 @@ coc_app/
 │   ├── world.json             # World state (placedMaps, tokens, npcs, freeDrawings, rects, fogRects)
 │   ├── ui_prefs.json          # DM pen/rect colors + per-user float panel layouts
 │   ├── recap.json             # 前情提要 { brief, people: [{name, note}], updatedAt, pendingTranscript }
+│   ├── combat.json            # 战斗轮 { active, ac, revealAc }
 │   └── notes.txt              # Shared notes (plain text)
 └── images/                # (legacy, no longer used)
 ```
@@ -99,6 +105,8 @@ coc_app/
 | CharacterNotes | `characterNotes:update` |
 | VoiceRoll | `voice:start`, `voice:chunk`（ArrayBuffer，16kHz PCM16 单声道）, `voice:stop`, `voice:cancel`, `voice:confirm`（`{ intentId, supernatural }`，后者是符具攻击时勾的「对抗超自然生物」）, `voice:text`（`{ text, via }`：跳过 ASR 直接喂文本，`via='text'` 是聊天框 @ai） |
 | Recap | `recap:fetch`（任何人）；DM 专用：`recap:start`, `recap:chunk`（ArrayBuffer，16kHz PCM16 单声道）, `recap:stop`（`{ brief, people }`＝文本框当前内容）, `recap:cancel`, `recap:retry`（同上）, `recap:update`（`{ brief, people }`）, `recap:clear`, `recap:text`（调试：跳过 ASR） |
+| Combat | 全部仅 DM：`combat:start`, `combat:end`, `combat:setAc`（`{ ac }`，1~40）, `combat:setReveal`（`{ reveal }`） |
+| DiceReaction | `dice:react`（`{ id, emoji }`，再点一次同一个是取消；不能给自己的骰子点） |
 | Other | `chat:message`（payload `{ message, to }`，`to` 为玩家名时是私聊）, `dice:roll`, `notes:update` |
 
 ### Server -> Client
@@ -120,6 +128,9 @@ coc_app/
 | `voice:intent` | 语音掷骰的识别结果预览，**只发给说话者**：`{ intentId, transcript, intent, label, expr, modifier, damage, source, confidence, autoConfirm }` |
 | `voice:partial` | 录音中的实时转写，只发给说话者 |
 | `voice:error` | 语音掷骰的中文错误提示，只发给说话者（没听清是哪项豁免 / 没听懂 / 未找到同名角色卡 / 说太快了） |
+| `combat:sync` | 战斗轮状态 `{ active, ac, acSet, revealAc }`，**按身份逐个 socket 发**：AC 未公开时玩家拿到的 `ac` 是 null |
+| `voice:info` | DM 口令的执行回执（「怪物 AC 设为 15」），只发给 DM |
+| `dice:reactions` | 某张骰子卡片的 reaction 全量 `{ id, reactions: { emoji: [name...] } }` |
 | `recap:sync` | 前情提要全文 `{ brief, people: [{name, note, known}], updatedAt }`；`known=false` 表示对照表里没有、AI 新加的名字 |
 | `recap:status` | 处理阶段（公开广播）`{ phase: idle/recording/transcribing/summarizing, message, canRetry, asrEnabled, llmEnabled }` |
 
@@ -214,6 +225,10 @@ npm start       # Production server
 - 「清空」只有 DM 有，点两下（第一下变红色「确认清空？」，3 秒内再点才生效），走 `recap:clear`：正文、人物和存着的未总结转写（`pendingTranscript`）一起清掉，否则「重试总结」会把旧讲述带回来
 - 转写结果**先存盘**（`pendingTranscript`）再总结：DeepSeek 失败时 DM 可点「重试总结」，不用再讲一遍。长录音按 5 分钟一段轮换 ASR 连接，某段出错时用 `err.partialText`（`asr.js` 出错时带出已识别文本）保住已识别的部分并重开一段；连续 3 次失败才收尾。上限 30 分钟；DM 掉线时照常收尾去总结
 - 权限：只有 DM 能录制和编辑（服务端 `role === 'DM'` guard），玩家只读；没有内容时玩家看到「等待 DM 进行讲述…」，DM 录制 / 总结中时看到对应状态。调试：DM 控制台 `Recap.debugText('……')` 跳过 ASR
+- **战斗轮（combat）**：DM 用语音或聊天框 `@ai` 说口令（「战斗开始 / 进入战斗轮」「怪物 AC 15 / AC 改成十八」「公开 AC / 不让玩家知道」「结束战斗」），`lib/voice-roll/index.js` 的 `handleTranscript` 遇到 `role === 'DM'` 就转给 `combat.handleDmText`——**只走规则不调 LLM**，判不出来回「没听懂」并列出可说的口令。DM 因此也有麦克风按钮和 `@ai` 建议项。banner 上同样能设 AC、开关「让玩家知道怪物AC」、点 ✕ 结束。整场战斗只有**一个**怪物 AC（用户 2026-12-12 定）
+- 命中判定（本桌按 5e）：战斗中且设了 AC 时，命中投写入 `hitCheck: { hit, ac, acHidden }`——天然 20 必中、天然 1 必失，其余 `总值 >= AC` 算命中；没设 AC 就照常投、不判。**未命中照样投伤害**，但伤害行整行变灰（`DamageCard.html(..., { missed })`），卡片上醒目的红色「未命中」。玩家也能看到命中 / 未命中，只是 AC 未公开时看不到数值
+- AC 未公开不是只在前端藏：`combat.emitDiceResult` 按身份逐个 socket 发 `dice:result`，`joinSuccess` 的历史也过 `combat.redactEntry`。`acHidden` 是掷骰那一刻的快照，DM 之后再公开，老卡片不补 AC
+- **骰子 reaction**：每条骰子条目有服务端给的 `id`（老历史没有 id，就不能点），`reactions` 存在条目里随聊天历史落盘。悬停别人的骰子卡片浮出表情条（最后一条往上浮，免得被滚动区裁掉），自己的卡片只显示不能点。可用表情在 `server.js` 和 `game.html` 的 `DICE_REACTIONS` 里**各有一份**，改一边要改另一边
 - `data/` is **git-ignored**. Production (`NODE_ENV=production`) reads and writes the Render persistent disk at `/data`; the repo's `data/` is only a local dev snapshot, so untracking it cannot affect deployed data. `map_assets.json` alone runs to tens of MB of Base64
 - Map images are Base64-encoded and can be large (50MB max buffer); stored in `data/map_assets.json`
 - World state persisted to `data/world.json`; debounced 500ms on every mutation

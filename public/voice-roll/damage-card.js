@@ -27,9 +27,10 @@
      *
      * @param {object|null} damage dice 条目的 damage 字段
      * @param {(s: string) => string} escapeHtml 转义函数
+     * @param {{missed?: boolean}} [opts] missed：战斗轮里没打中怪物 AC——伤害照投但整行变灰
      * @returns {string} 一段 HTML；不需要渲染时返回空串
      */
-    function html(damage, escapeHtml) {
+    function html(damage, escapeHtml, opts) {
         const esc = escapeHtml || (s => String(s));
         if (!damage) return '';
 
@@ -58,7 +59,8 @@
         const critTag = damage.crit
             ? ' <span class="dice-damage-crit">大成功·骰子翻倍</span>' : '';
 
-        return '<div class="dice-damage">' +
+        const missed = !!(opts && opts.missed);
+        return `<div class="dice-damage${missed ? ' dice-damage-missed' : ''}">` +
             `<div class="dice-damage-head"><b>${esc(damage.label || '伤害')}</b> ` +
             `${esc(damage.expr || '')}${critTag}` +
             // 表达式和结果之间要有等号，否则「2d4+3 7」读起来像两个并列的数

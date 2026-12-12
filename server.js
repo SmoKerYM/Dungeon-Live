@@ -8,6 +8,8 @@ const crypto = require('crypto');
 const { registerVoiceRollHandlers, isVoiceRollEnabled } = require('./lib/voice-roll');
 // 前情提要：全部实现在 lib/recap/ 下，这里只做接线
 const { createRecap } = require('./lib/recap');
+// 战斗轮：全部实现在 lib/combat/ 下，这里只做接线
+const { createCombat } = require('./lib/combat');
 
 // 笔记文件路径（Render Disk 挂载点）
 const NOTES_FILE = process.env.NODE_ENV === 'production' ? '/data/notes.txt' : './data/notes.txt';
@@ -37,6 +39,8 @@ const WORLD_FILE = process.env.NODE_ENV === 'production' ? '/data/world.json' : 
 const UI_PREFS_FILE = process.env.NODE_ENV === 'production' ? '/data/ui_prefs.json' : './data/ui_prefs.json';
 // 前情提要文件路径
 const RECAP_FILE = process.env.NODE_ENV === 'production' ? '/data/recap.json' : './data/recap.json';
+// 战斗轮状态 { active, ac, revealAc }
+const COMBAT_FILE = process.env.NODE_ENV === 'production' ? '/data/combat.json' : './data/combat.json';
 
 // 读取笔记
 function loadNotes() {
@@ -121,6 +125,11 @@ function appendChatHistory(entry) {
   if (gameState.chatHistory.length > MAX_CHAT_HISTORY) {
     gameState.chatHistory.splice(0, gameState.chatHistory.length - MAX_CHAT_HISTORY);
   }
+  scheduleChatHistorySave();
+}
+
+// 历史条目原地改动（例如 reaction）之后也走同一个防抖落盘
+function scheduleChatHistorySave() {
   clearTimeout(chatSaveTimer);
   chatSaveTimer = setTimeout(() => {
     saveChatHistory(gameState.chatHistory);
@@ -550,6 +559,16 @@ const recap = createRecap({
   asr: VOICE_ASR_CONFIG
 });
 
+// 战斗轮：DM 口令 / 怪物 AC / 命中判定。AC 未公开时要按身份裁剪广播，所以要能按 socket 查身份
+const combat = createCombat({
+  io,
+  filePath: COMBAT_FILE,
+  getPlayerBySocketId: (id) => gameState.players.get(id)
+});
+
+/** 骰子卡片能用的 reaction（前端 game.html 的 DICE_REACTIONS 是同一份，改一边要改另一边） */
+const DICE_REACTIONS = ['❓', '❗', '😂', '🫳', '😡', '💀', '🍀', '🤡', '🙏'];
+
 // Socket.IO 连接处理
 io.on('connection', (socket) => {
   console.log(`用户连接: ${socket.id}`);
@@ -607,11 +626,14 @@ io.on('connection', (socket) => {
       protectedCharacters: PROTECTED_CHARACTERS,
       uiPrefs: role === 'DM' ? gameState.uiPrefs : undefined,
       layout: getLayoutFor(name),
+      combat: combat.viewFor(role),
       gameState: {
         players: playersWithHP,
         notes: gameState.notes,
         characterNotes: gameState.characterNotes,
-        chatHistory: gameState.chatHistory.filter(e => isChatEntryVisibleTo(e, name)),
+        // AC 未公开时，玩家那份历史里的命中投抹掉 AC 数值
+        chatHistory: gameState.chatHistory.filter(e => isChatEntryVisibleTo(e, name))
+          .map(e => combat.redactEntry(e, role)),
         world: gameState.world
       }
     });
@@ -749,7 +771,28 @@ io.on('connection', (socket) => {
     getCharacter,
     appendChatHistory,
     deepseek: { apiKey: DEEPSEEK_API_KEY, model: DEEPSEEK_MODEL },
-    asr: VOICE_ASR_CONFIG
+    asr: VOICE_ASR_CONFIG,
+    combat
+  });
+
+  // 战斗轮（combat:*）。实现在 lib/combat/
+  combat.register(socket, { getPlayer: () => gameState.players.get(socket.id) });
+
+  // 骰子卡片的 reaction（所有人，不能给自己的骰子点）。{ id, emoji } 再点一次同一个就是取消
+  socket.on('dice:react', (data) => {
+    const player = gameState.players.get(socket.id);
+    if (!player || !data || !DICE_REACTIONS.includes(data.emoji)) return;
+    const entry = gameState.chatHistory.find(e => e.type === 'dice' && e.id && e.id === data.id);
+    if (!entry || (entry.name === player.name && entry.role === player.role)) return;
+
+    const reactions = entry.reactions || (entry.reactions = {});
+    const who = reactions[data.emoji] || [];
+    reactions[data.emoji] = who.includes(player.name)
+      ? who.filter(n => n !== player.name) : [...who, player.name];
+    if (reactions[data.emoji].length === 0) delete reactions[data.emoji];
+
+    scheduleChatHistorySave();
+    io.emit('dice:reactions', { id: entry.id, reactions });
   });
 
   // 前情提要（recap:*）。实现在 lib/recap/
@@ -762,6 +805,7 @@ io.on('connection', (socket) => {
 
     const historyEntry = {
       type: 'dice',
+      id: crypto.randomUUID(),   // reaction 认条目用
       name: player.name,
       role: player.role,
       sides: data.sides,
@@ -777,7 +821,7 @@ io.on('connection', (socket) => {
     }
     appendChatHistory(historyEntry);
 
-    const broadcast = { playerName: player.name, role: player.role, sides: data.sides, result: data.result, timestamp: historyEntry.timestamp };
+    const broadcast = { id: historyEntry.id, playerName: player.name, role: player.role, sides: data.sides, result: data.result, timestamp: historyEntry.timestamp };
     if (data.expr) {
       broadcast.expr = data.expr;
       broadcast.rolls = data.rolls;

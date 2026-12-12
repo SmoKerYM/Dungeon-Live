@@ -691,6 +691,44 @@
         .dice-card-expr .drop { text-decoration: line-through; color: #5b636c; }
         /* 命中投的明细行带着每一项的理由，宁可换行也不截断——信息不能丢 */
         .dice-card-expr { white-space: normal; }
+        /* 战斗轮：命中 / 未命中。未命中要比伤害那行醒目得多 */
+        .dice-card-hit {
+            display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 8px;
+            font-size: 11px; font-weight: bold;
+        }
+        .dice-card-hit small { font-weight: normal; opacity: 0.8; }
+        .dice-card-hit.hit  { background: rgba(46,204,113,0.22); color: #2ecc71; }
+        .dice-card-hit.miss { background: #c0392b; color: #fff; font-size: 13px; }
+        .dice-card.miss { border-color: rgba(231,76,60,0.7); }
+        .dice-card.miss .dice-card-total { color: #7f8c99; text-decoration: line-through; }
+        /* 骰子卡片外层：卡片 + reaction 行 + 悬停浮出的表情条 */
+        .dice-wrap {
+            align-self: center; max-width: 92%; position: relative;
+            display: flex; flex-direction: column; align-items: center;
+        }
+        .dice-wrap .dice-card { max-width: 100%; }
+        .dice-reactions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+        .dice-reactions:not(:empty) { margin-top: 3px; }
+        .dice-reaction {
+            font-size: 11px; padding: 1px 7px; border-radius: 10px; cursor: pointer;
+            background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); color: #cdd6e0;
+        }
+        .dice-reaction.mine { background: rgba(52,152,219,0.3); border-color: rgba(52,152,219,0.7); }
+        .dice-reaction:disabled { cursor: default; }
+        .dice-react-picker {
+            display: none; position: absolute; top: calc(100% - 4px); z-index: 6;
+            padding: 3px 5px; gap: 2px; border-radius: 14px;
+            background: rgba(20,26,34,0.96); border: 1px solid rgba(255,255,255,0.18);
+            box-shadow: 0 6px 18px rgba(0,0,0,0.5);
+        }
+        /* 最后一条往上浮：往下会被聊天区的滚动边界裁掉 */
+        .dice-wrap:last-child .dice-react-picker { top: auto; bottom: calc(100% - 4px); }
+        .dice-wrap:hover .dice-react-picker { display: flex; }
+        .dice-react-picker button {
+            font-size: 16px; line-height: 1; padding: 3px; border: none; border-radius: 6px;
+            background: none; cursor: pointer; transition: transform 0.1s;
+        }
+        .dice-react-picker button:hover { background: rgba(255,255,255,0.12); transform: scale(1.25); }
         /* 识别原话 + 判定来源：一眼看出是不是听错了 */
         .dice-card-src { font-size: 10px; color: #6b7280; margin-top: 2px; word-break: break-all; }
         /* 往上翻历史时来了新消息：不强行拉到底，给个可点的提示 */
@@ -1176,6 +1214,8 @@
     <script src="/voice-roll/damage-card.js"></script>
     <!-- 前情提要：同样是独立文件，见 lib/recap 与 public/recap -->
     <link rel="stylesheet" href="/recap/recap.css">
+    <!-- 战斗轮：聊天窗顶部的 banner 与战斗配色，见 lib/combat 与 public/combat -->
+    <link rel="stylesheet" href="/combat/combat.css">
 </head>
 <body>
 
@@ -2439,6 +2479,17 @@
         const labelHtml = entry.label
             ? `<b class="dice-card-label">${escapeHtml(entry.label)}</b>：` : '';
 
+        // 战斗轮：DM 设了怪物 AC 时命中投直接判命中 / 未命中。AC 未公开时玩家看不到数值
+        const hc = entry.hitCheck;
+        const missed = !!(hc && !hc.hit);
+        if (missed) cls += ' miss';
+        const hitHtml = hc
+            ? ` <span class="dice-card-hit ${hc.hit ? 'hit' : 'miss'}">${hc.hit ? '命中' : '未命中'}` +
+              (hc.ac !== null && hc.ac !== undefined
+                  ? `<small>（AC ${escapeHtml(String(hc.ac))}${hc.acHidden ? '·未公开' : ''}）</small>` : '') +
+              '</span>'
+            : '';
+
         const div = document.createElement('div');
         div.className = 'dice-card' + cls;
         if (entry.timestamp) div.title = fmtFull(entry.timestamp);
@@ -2447,15 +2498,78 @@
             '<div class="dice-card-main">' +
                 `<div class="dice-card-head">${labelHtml}<b>${escapeHtml(who)}</b> 投掷 ` +
                 `${escapeHtml(expr + advWord)}` +
-                (flag ? ` <span class="dice-card-flag">${flag}</span>` : '') + '</div>' +
+                (flag ? ` <span class="dice-card-flag">${flag}</span>` : '') + hitHtml + '</div>' +
                 (breakdownHtml ? `<div class="dice-card-expr">${breakdownHtml}</div>` : '') +
                 // 伤害骰那一行由 /voice-roll/damage-card.js 渲染（这里只留钩子）
-                (window.DamageCard ? window.DamageCard.html(entry.damage, escapeHtml) : '') +
+                (window.DamageCard ? window.DamageCard.html(entry.damage, escapeHtml, { missed }) : '') +
                 srcHtml +
             '</div>' +
             `<div class="dice-card-total">${escapeHtml(String(entry.result))}</div>`;
         return div;
     }
+
+    // ===== 骰子卡片的 reaction =====
+    // 服务端 server.js 的 DICE_REACTIONS 是同一份，改一边要改另一边
+    const DICE_REACTIONS = [
+        { emoji: '❓', title: '？？？' },
+        { emoji: '❗', title: '！！！' },
+        { emoji: '😂', title: '笑死' },
+        { emoji: '🫳', title: '摸摸头' },
+        { emoji: '😡', title: '愤怒' },
+        { emoji: '💀', title: '寄了' },
+        { emoji: '🍀', title: '欧皇附体' },
+        { emoji: '🤡', title: '小丑竟是我自己' },
+        { emoji: '🙏', title: '骰神保佑' }
+    ];
+
+    // 卡片下面那行「😂 2  🫳 1」；自己点过的高亮，悬停看是谁点的
+    function diceReactionsHtml(entry) {
+        const reactions = entry.reactions || {};
+        const canReact = !!entry.id && !isMyMessage(entry);
+        return DICE_REACTIONS.filter(r => (reactions[r.emoji] || []).length).map(r => {
+            const who = reactions[r.emoji];
+            const mine = who.includes(userName) ? ' mine' : '';
+            return `<button type="button" class="dice-reaction${mine}"` +
+                ` data-emoji="${escapeAttr(r.emoji)}" title="${escapeAttr(who.join('、'))}"` +
+                (canReact ? '' : ' disabled') + `>${r.emoji} ${who.length}</button>`;
+        }).join('');
+    }
+
+    // 外面套一层：卡片 + reaction 行 + 悬停浮出的表情条（只有别人的骰子才有表情条）
+    function wrapDiceReactions(card, entry) {
+        const wrap = document.createElement('div');
+        wrap.className = 'dice-wrap';
+        wrap.appendChild(card);
+        const row = document.createElement('div');
+        row.className = 'dice-reactions';
+        row.innerHTML = diceReactionsHtml(entry);
+        wrap.appendChild(row);
+        if (!entry.id) return wrap;   // 老历史条目没有 id，点了服务端也认不出来
+        wrap.dataset.diceId = entry.id;
+        if (!isMyMessage(entry)) {
+            const picker = document.createElement('div');
+            picker.className = 'dice-react-picker';
+            picker.innerHTML = DICE_REACTIONS.map(r =>
+                `<button type="button" data-emoji="${escapeAttr(r.emoji)}" title="${escapeAttr(r.title)}">${r.emoji}</button>`
+            ).join('');
+            wrap.appendChild(picker);
+        }
+        wrap.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-emoji]');
+            if (!btn || btn.disabled) return;
+            socket.emit('dice:react', { id: entry.id, emoji: btn.dataset.emoji });
+        });
+        return wrap;
+    }
+
+    // dice:reactions（Server → Client）{ id, reactions }：只重画那一行，不整屏重渲染
+    socket.on('dice:reactions', ({ id, reactions }) => {
+        const entry = chatLog.find(e => e.kind === 'dice' && e.id === id);
+        if (!entry) return;
+        entry.reactions = reactions || {};
+        const row = chatPanelMessages.querySelector(`.dice-wrap[data-dice-id="${CSS.escape(id)}"] .dice-reactions`);
+        if (row) row.innerHTML = diceReactionsHtml(entry);
+    });
 
     // 展开面板的气泡（自己靠右，别人靠左，系统与骰子居中）
     function buildBubbleMessage(entry, prev) {
@@ -2465,7 +2579,7 @@
             div.innerHTML = `<div class="panel-system-text">${escapeHtml(entry.message)}</div>`;
             return div;
         }
-        if (entry.kind === 'dice') return buildDiceCard(entry);
+        if (entry.kind === 'dice') return wrapDiceReactions(buildDiceCard(entry), entry);
 
         const div = document.createElement('div');
         const isMine = isMyMessage(entry);
@@ -2601,6 +2715,11 @@
             source: data.source || null,
             // 伤害骰（只有命中投有）：渲染在 /voice-roll/damage-card.js 里
             damage: data.damage || null,
+            // 战斗轮里的命中判定：{ hit, ac, acHidden }；AC 未公开时玩家拿到的 ac 是 null
+            hitCheck: data.hitCheck || null,
+            // reaction：id 是服务端给的（老历史条目没有 id，就不能点 reaction）
+            id: data.id || null,
+            reactions: data.reactions || {},
             timestamp: data.timestamp || Date.now()
         });
     }
@@ -3329,6 +3448,7 @@
         voiceRollEnabled = !!data.voiceRollEnabled;
         protectedCharacters = Array.isArray(data.protectedCharacters) ? data.protectedCharacters : [];
         if (window.VoiceRoll) VoiceRoll.refreshAvailability();
+        if (window.Combat) Combat.sync(data.combat);
 
         // 重连时清理旧状态，防止 Konva 节点堆叠和数据重复
         if (hasJoined) {
@@ -6129,6 +6249,17 @@
         getMyCharacter: () => myCharacter,   // 用 getter：myCharacter 会在运行中被重新赋值
         getEnabled: () => voiceRollEnabled,  // 同理：joinSuccess 之后才知道服务端配没配 ASR
         escapeHtml
+    });
+</script>
+<!-- 战斗轮：同理放在主 <script> 之后，依赖通过 init 显式传入 -->
+<script src="/combat/combat.js"></script>
+<script>
+    Combat.init({
+        socket,
+        panelEl: document.getElementById('panel-chat'),
+        isDM,
+        escapeHtml,
+        addSystemMessage
     });
 </script>
 <!-- 前情提要：同理放在主 <script> 之后，依赖通过 init 显式传入 -->
