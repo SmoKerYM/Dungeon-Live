@@ -778,7 +778,8 @@ io.on('connection', (socket) => {
   // 战斗轮（combat:*）。实现在 lib/combat/
   combat.register(socket, { getPlayer: () => gameState.players.get(socket.id) });
 
-  // 骰子卡片的 reaction（所有人，不能给自己的骰子点）。{ id, emoji } 再点一次同一个就是取消
+  // 骰子卡片的 reaction（所有人，不能给自己的骰子点）。每人每条只能留一个表情：
+  // 点别的表情 = 换成那个；再点自己已经点的那个 = 取消
   socket.on('dice:react', (data) => {
     const player = gameState.players.get(socket.id);
     if (!player || !data || !DICE_REACTIONS.includes(data.emoji)) return;
@@ -786,10 +787,13 @@ io.on('connection', (socket) => {
     if (!entry || (entry.name === player.name && entry.role === player.role)) return;
 
     const reactions = entry.reactions || (entry.reactions = {});
-    const who = reactions[data.emoji] || [];
-    reactions[data.emoji] = who.includes(player.name)
-      ? who.filter(n => n !== player.name) : [...who, player.name];
-    if (reactions[data.emoji].length === 0) delete reactions[data.emoji];
+    const hadSame = (reactions[data.emoji] || []).includes(player.name);
+    // 先把这个人从所有表情里拿掉，保证一人一个
+    for (const emoji of Object.keys(reactions)) {
+      reactions[emoji] = reactions[emoji].filter(n => n !== player.name);
+      if (reactions[emoji].length === 0) delete reactions[emoji];
+    }
+    if (!hadSame) (reactions[data.emoji] = reactions[data.emoji] || []).push(player.name);
 
     scheduleChatHistorySave();
     io.emit('dice:reactions', { id: entry.id, reactions });

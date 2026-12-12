@@ -219,11 +219,13 @@
         const sup = el.querySelector('.vr-supernatural');
         if (sup && dmg) {
             const exprEl = el.querySelector('.vr-damage-expr');
-            sup.addEventListener('change', () => {
+            const syncExpr = () => {
                 exprEl.textContent = sup.checked
                     ? `${dmg.supernaturalLabel} ${dmg.supernaturalExpr}`
                     : `${dmg.label} ${dmg.expr}`;
-            });
+            };
+            sup.addEventListener('change', syncExpr);
+            syncExpr();   // 口述提到鬼怪恶魔时服务端已预勾，一打开就要显示 4d6
         }
 
         el.querySelector('.vr-confirm').addEventListener('click', () => confirmRoll(data.intentId));
@@ -253,7 +255,8 @@
         }
         const toggle = dmg.canToggleSupernatural
             ? '<label class="vr-damage-toggle">' +
-              '<input type="checkbox" class="vr-supernatural">对抗超自然生物</label>'
+              `<input type="checkbox" class="vr-supernatural"${dmg.supernaturalGuess ? ' checked' : ''}>` +
+              '对抗超自然生物</label>'
             : '';
         return '<div class="vr-preview-damage">伤害 ' +
             `<span class="vr-damage-expr">${esc(dmg.label)} ${esc(dmg.expr)}</span>${toggle}</div>`;

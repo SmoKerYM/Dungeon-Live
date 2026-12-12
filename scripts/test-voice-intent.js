@@ -339,6 +339,19 @@ console.log('\n【可观测性：伤害明细行（假设两颗骰子是 5 和 6
         (line === expected ? '' : `\n      期望 ${expected}`));
 });
 
+// 符具攻击：口述提到鬼怪恶魔就预勾「对抗超自然生物」
+console.log('\n【符具：预勾对抗超自然生物】');
+{
+  const { mentionsSupernatural } = require('../lib/voice-roll');
+  [
+    ['用符箓攻击超自然生物', true], ['用符具攻击鬼怪', true], ['甩符打影魔', true],
+    ['用符纸砸链魔', true], ['用符咒攻击恶魔', true],
+    ['用符箓攻击', false], ['沾了尸水的纸符命中投', false]   // 「尸水」是符具别名，不算
+  ].forEach(([text, expected]) => {
+    check(mentionsSupernatural(text) === expected, `「${text}」→ ${expected ? '预勾' : '不勾'}`);
+  });
+}
+
 // 战斗轮：DM 的口令解析（lib/combat）与命中判定（天然 20 必中、天然 1 必失）
 console.log('\n【战斗轮：DM 口令】');
 {
