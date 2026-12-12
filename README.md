@@ -1,5 +1,3 @@
-[English Version](README-en.md)
-
 # DND 多人协作跑团工具
 
 一个基于 Web 的实时协作 DND (龙与地下城) 跑团工具，支持 DM (地下城主) 和玩家之间的实时地图共享、棋子移动、绘图标记、角色卡管理和骰子投掷。
@@ -206,7 +204,6 @@ coc_app/
 ├── .env.example           # 环境变量模板（DEEPSEEK_API_KEY 等），.env 本身不入库
 ├── CLAUDE.md              # 面向 AI 助手的项目约定与实现要点
 ├── README.md              # 项目说明文档（中文）
-├── README-en.md           # 项目说明文档（英文）
 ├── public/                # 静态文件目录
 │   ├── index.html         # 登录页面
 │   └── game.html          # 主游戏界面 (CSS+JS+Konva 内联)

@@ -215,6 +215,7 @@ npm start       # Production server
 - **打字掷骰（聊天框 `@ai`）**：`@` 建议框里 `ai` 固定排在最后一项，选它插入 `@ai `，后面写要投什么（「@ai 带优势的隐匿」）。发送时 `sendChat` 分流到 `VoiceRoll.rollFromText()`，走的是**和语音完全同一条链路**（规则 → LLM 兜底 → 预览卡片 → 确认 → 服务端掷骰），只是不经过 ASR，因此**不需要 ASR key**；没有同名角色卡的玩家看不到这一项（`VoiceRoll.canRollFromText()`）；DM 看得到，他的 `@ai` 是战斗轮口令（见下方「战斗轮」）。只认开头的 `@ai`——句中的 `@ai` 更可能是在跟人聊 AI，仍按普通聊天发送。服务端对文字入口有 1 秒冷却（规则判不出来时会调 LLM）
 - 结果条目的 `source` 区分输入方式：`'voice'`（说的）/ `'text'`（打的），卡片来源行据此写「识别自」或「来自输入」
 - `voice:text`（Client → Server）同时也是调试入口：浏览器控制台里 `VoiceRoll.debugText('带优势的隐匿')` 可跳过 ASR 直接喂文本。纯函数层另有 `node scripts/test-voice-intent.js` 跑用例表（它同时导出用例表，可以把同一份期望值灌进 `@ai` 通道做端到端比对）
+- 语音掷骰**否决过、别回头做的方案**：浏览器 Web Speech API（Chrome 走 Google 服务器，大陆玩家用不了；Firefox 不支持）；阿里云 ASR 的文件转写接口 `…-filetrans`（提交音频 URL → 轮询，2–3 秒的短音频延迟不可接受，省的钱一整场团不到几美分）；embedding / JEPA 类分类器（三个独立小维度，规则表 + LLM 兜底已足够，没有托管 API 还得自己攒数据训练）
 - LLM **调不通**（超时/网络断/接口报错）和「听懂了但判不出来」要分开报：前者回「AI 判定服务暂时不可用」，报成「没听懂」会让玩家以为是自己说得不清楚、白白重说好几遍
 - ASR（语音转文字）走阿里云 Model Studio 的实时识别 WebSocket，默认接入地址是国际站通用域名 `wss://dashscope-intl.aliyuncs.com/api-ws/v1/inference`——文档上写的是按 workspace 分的 `wss://{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com/…`，但通用地址实测可用且不需要 WorkspaceId；要换地域/账号用 `ASR_WS_URL` / `ASR_WORKSPACE_ID` / `ASR_REGION` 覆盖。模型 `ASR_MODEL`（线上用 `qwen-audio-3.1-asr-flash-streaming`），key 在 `ASR_API_KEY`，和 `DEEPSEEK_API_KEY` 一样**只存在于服务端**，浏览器永远不直连 ASR
 - 音频约定 **16kHz / PCM16 LE / 单声道**，前端 `pcm-worklet.js` 负责从设备采样率（通常 48kHz）降下来，每 100ms 一帧。`run-task` 里带 `input.context` 热词串（`ASR_CONTEXT_PROMPT`）——「豁免」「奥秘」「劣势」这些低频词不给上下文很容易写成同音错字，而「豁免」正是判豁免路径的硬规则依据
