@@ -93,7 +93,21 @@
         #chat-rail-btn.pinned { border-color: rgba(241,196,15,0.75); color: #f1c40f; }
         #combat-rail-btn:hover { background: rgba(38,42,58,0.86); color: #fff; transform: translateY(-2px); }
         /* 战斗中：红色，提醒 DM 再点一下是结束 */
-        #combat-rail-btn.active { background: rgba(192,57,43,0.85); border-color: rgba(231,76,60,0.9); color: #fff; }
+        #combat-rail-btn.active {
+            background: rgba(192,57,43,0.85); border-color: rgba(231,76,60,0.9); color: #fff;
+            animation: combat-glow 1.6s ease-in-out infinite;
+        }
+        /* 战斗中按钮「动起来」：外圈红光一呼一吸，⚔️ 来回挥动 */
+        #combat-rail-btn.active span:first-child { display: inline-block; animation: combat-swing 0.8s ease-in-out infinite alternate; }
+        @keyframes combat-glow {
+            0%, 100% { box-shadow: 0 6px 22px rgba(0,0,0,0.45), 0 0 0 0 rgba(231,76,60,0.7); }
+            50%      { box-shadow: 0 6px 22px rgba(0,0,0,0.45), 0 0 18px 4px rgba(231,76,60,0.75); }
+        }
+        @keyframes combat-swing { from { transform: rotate(-18deg); } to { transform: rotate(18deg); } }
+        /* 系统设置了减少动态效果的人不晃 */
+        @media (prefers-reduced-motion: reduce) {
+            #combat-rail-btn.active, #combat-rail-btn.active span:first-child { animation: none; }
+        }
         /* 被 @ 时的红点提示 */
         #chat-badge {
             display: none; position: absolute; top: -5px; right: -5px;
