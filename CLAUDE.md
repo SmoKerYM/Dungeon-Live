@@ -199,7 +199,7 @@ npm start       # Production server
 - **伤害骰跟在命中投后面自动投出**（用户 2026-09-26 定的本桌规则，全部写在 `vocab.js` 的 `DAMAGE_CLASSES` + `WEAPON_CLASSES.damage` 里）：刀具 2d8、钝器 2d6、徒手 1d8、业余器具（飞刀、临时武器）2d4、手枪 2d10、步枪 2d12、符具 2d6（魔法伤害）。**所有二选一/三选一的调整值都取角色卡上较高的那项**——物理类取力量/敏捷较高的（并列记敏捷），符具取智力/感知/魅力最高的（并列按智→感→魅）。手枪**不加**任何调整值
 - 伤害类别和武器类别是**两张表**，不是一一对应：飞刀命中投算刀（灵巧、默认熟练）但伤害算业余器具 2d4；徒手命中投和伤害都走力敏取高、伤害是自己一类的 1d8；短剑细剑伤害算刀具 2d8；斧头锤子撬棍铁管都算钝器。`剔骨刀` 和 `飞刀` 从 `knife` 里拆出来单成一类，`手枪`/`步枪` 从 `ranged` 里拆出来——因为伤害要分，命中投的口径反而没变
 - **判不出武器就不投伤害**：只说「命中投」「砍他一刀」（`none`）、或只说「开枪」没说手枪还是步枪（`ranged`）时，命中投照投，伤害那行写「没听出用的什么武器 / 没听出是手枪还是步枪，伤害没投」。2d4 和 2d12 差太远，猜错比不投更糟；玩家补一句再说一次即可
-- **按角色给的加值**（`WEAPON_CLASSES` 的 `proficientFor` / `damageBonus`，按角色卡的 `name` 精确匹配）：枪械熟练只有艾琳有、符具熟练只有禾易苇有（玩家口头说「加熟练 / 不加熟练」仍然优先）；V 用剔骨刀伤害额外 +6，别人拿同一把刀没有这个加值
+- **按角色给的加值**（`WEAPON_CLASSES` 的 `proficientFor` / `damageBonus` / `damageOnlyFor`，按角色卡的 `name` 精确匹配）：符具**只有禾易苇能造成伤害**，别人用符命中投照投、伤害那行写「只有禾易苇能催动符具，伤害为 0」，也没有超自然勾选框；枪械熟练只有艾琳有、符具熟练只有禾易苇有（玩家口头说「加熟练 / 不加熟练」仍然优先）；V 用剔骨刀伤害额外 +6，别人拿同一把刀没有这个加值
 - **符具的「对抗超自然生物」是预览卡片上的勾选框**（2d6 → 4d6）。口述里提到鬼怪 / 恶魔 / 影魔 / 超自然（`vocab.js` 的 `SUPERNATURAL_WORDS_CN`）时服务端在 `voice:intent` 的 `damage.supernaturalGuess` 里**预勾**，玩家仍可取消——真正投哪种只看确认时勾没勾。有这个勾选框时**强制关掉自动确认**，否则 1.5 秒倒计时投出去了玩家还没来得及勾
 - 大成功（采用的那颗 d20 = 20）**骰子数翻倍**（2d8 → 4d8），调整值不翻倍；大失败（= 1，必定未命中）**不投伤害**，卡片写「大失败·未命中」。两者都按 `kept` 判断，和卡片上的大成功/大失败标记同一个依据
 - 单独要一个伤害骰仍然不支持：文本里有「伤害 / damage」**且没有攻击触发词**时回 `voice:error`「伤害骰会跟着命中投一起投，不用单独投」。有触发词的（「攻击检定，顺便算伤害」）照常走命中投——判定顺序因此从「伤害优先于攻击」改成了「先看有没有攻击触发词」
@@ -228,7 +228,7 @@ npm start       # Production server
 - **战斗轮（combat）**：DM 用语音或聊天框 `@ai` 说口令（「战斗开始 / 进入战斗轮」「怪物 AC 15 / AC 改成十八」「公开 AC / 不让玩家知道」「结束战斗」），`lib/voice-roll/index.js` 的 `handleTranscript` 遇到 `role === 'DM'` 就转给 `combat.handleDmText`——**只走规则不调 LLM**，判不出来回「没听懂」并列出可说的口令。DM 因此也有麦克风按钮和 `@ai` 建议项。banner 上同样能设 AC、开关「让玩家知道怪物AC」、点 ✕ 结束。整场战斗只有**一个**怪物 AC（用户 2026-12-12 定）
 - 命中判定（本桌按 5e）：战斗中且设了 AC 时，命中投写入 `hitCheck: { hit, ac, acHidden }`——天然 20 必中、天然 1 必失，其余 `总值 >= AC` 算命中；没设 AC 就照常投、不判。**未命中照样投伤害**，但伤害行整行变灰（`DamageCard.html(..., { missed })`），卡片上醒目的红色「未命中」。玩家也能看到命中 / 未命中，只是 AC 未公开时看不到数值
 - AC 未公开不是只在前端藏：`combat.emitDiceResult` 按身份逐个 socket 发 `dice:result`，`joinSuccess` 的历史也过 `combat.redactEntry`。`acHidden` 是掷骰那一刻的快照，DM 之后再公开，老卡片不补 AC
-- **骰子 reaction**：每条骰子条目有服务端给的 `id`（老历史没有 id，就不能点），`reactions` 存在条目里随聊天历史落盘。交互照 Telegram：**每人每条只留一个表情**（点别的 = 换掉，再点自己那个 = 取消），点别人已经点出来的表情 = 跟一个同样的；iPad 没有悬停，点一下卡片打开表情条（只在 `(hover: none)` 设备上）。悬停别人的骰子卡片 0.3s 渐入表情条（浮在卡片内部最下面一行正中），已点出的 reaction 贴卡片左边排，自己的卡片只显示不能点。可用表情在 `server.js` 和 `game.html` 的 `DICE_REACTIONS` 里**各有一份**，改一边要改另一边
+- **骰子 reaction**：每条骰子条目有服务端给的 `id`（老历史没有 id，就不能点），`reactions` 存在条目里随聊天历史落盘。交互照 Telegram：**每人每条只留一个表情**（点别的 = 换掉，再点自己那个 = 取消），点别人已经点出来的表情 = 跟一个同样的；iPad / iPhone 没有悬停，**长按**卡片 450ms 打开表情条、点别处收起（`bindLongPress`）；`:hover` 规则包在 `@media (hover: hover)` 里，否则 iOS 点一下 `:hover` 会粘住、普通点按就误开表情条。悬停别人的骰子卡片 0.3s 渐入表情条（浮在卡片内部最下面一行正中），已点出的 reaction 贴卡片左边排，自己的卡片只显示不能点。可用表情在 `server.js` 和 `game.html` 的 `DICE_REACTIONS` 里**各有一份**，改一边要改另一边
 - `data/` is **git-ignored**. Production (`NODE_ENV=production`) reads and writes the Render persistent disk at `/data`; the repo's `data/` is only a local dev snapshot, so untracking it cannot affect deployed data. `map_assets.json` alone runs to tens of MB of Base64
 - Map images are Base64-encoded and can be large (50MB max buffer); stored in `data/map_assets.json`
 - World state persisted to `data/world.json`; debounced 500ms on every mutation

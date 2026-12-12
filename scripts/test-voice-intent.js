@@ -339,6 +339,16 @@ console.log('\n【可观测性：伤害明细行（假设两颗骰子是 5 和 6
         (line === expected ? '' : `\n      期望 ${expected}`));
 });
 
+// 符具只有禾易苇催动得了：别人用符，伤害为 0（没有超自然勾选框）
+console.log('\n【符具：只有禾易苇能造成伤害】');
+{
+  const plan = buildDamagePlan(CARD_V, parseRollIntent('甩张黄符的命中投'));
+  check(plan && plan.available === false && plan.note === '只有禾易苇能催动符具，伤害为 0',
+        `V「甩张黄符的命中投」→ ${plan && plan.note}`);
+  const mine = buildDamagePlan(CARD_HEYIWEI, parseRollIntent('甩张黄符的命中投'));
+  check(mine && mine.available && mine.expr === '2d6+3', `禾易苇「甩张黄符的命中投」→ ${mine && mine.expr}`);
+}
+
 // 符具攻击：口述提到鬼怪恶魔就预勾「对抗超自然生物」
 console.log('\n【符具：预勾对抗超自然生物】');
 {

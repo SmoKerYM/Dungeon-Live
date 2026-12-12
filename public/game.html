@@ -730,7 +730,14 @@
             background: rgba(20,26,34,0.96); border: 1px solid rgba(255,255,255,0.18);
             box-shadow: 0 6px 18px rgba(0,0,0,0.5);
         }
-        .dice-wrap:hover .dice-react-picker,
+        /* 触屏长按时别弹出 iOS 的放大镜 / 选字 / 系统菜单 */
+        @media (hover: none) {
+            .dice-wrap { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+        }
+        /* 只有真能悬停的设备才认 :hover——iOS 点一下会让 :hover 粘住，普通点按就会误开表情条 */
+        @media (hover: hover) {
+            .dice-wrap:hover .dice-react-picker { opacity: 1; visibility: visible; }
+        }
         .dice-wrap.picker-open .dice-react-picker { opacity: 1; visibility: visible; }
         .dice-react-picker button {
             font-size: 16px; line-height: 1; padding: 3px; border: none; border-radius: 6px;
@@ -2574,14 +2581,44 @@
                 wrap.classList.remove('picker-open');
                 return;
             }
-            // iPad 没有悬停：点一下卡片打开表情条，再点一下收起
-            // （只在没有悬停能力的设备上这么做，桌面点了会让表情条移开鼠标后还挂着）
-            if (wrap.querySelector('.dice-react-picker') && matchMedia('(hover: none)').matches) {
-                wrap.classList.toggle('picker-open');
-            }
         });
+        if (wrap.querySelector('.dice-react-picker')) bindLongPress(wrap);
         return wrap;
     }
+
+    // iPad / iPhone 没有悬停：长按卡片打开表情条（和 Telegram 一样），点别处收起
+    const LONG_PRESS_MS = 450;
+    function bindLongPress(wrap) {
+        let timer = null;
+        const cancel = () => { clearTimeout(timer); timer = null; };
+        wrap.addEventListener('touchstart', (e) => {
+            if (e.touches.length !== 1 || e.target.closest('button[data-emoji]')) return;
+            cancel();
+            timer = setTimeout(() => {
+                timer = null;
+                closeDicePickers();
+                wrap.classList.add('picker-open');
+                if (navigator.vibrate) navigator.vibrate(10);   // iOS 不支持，安卓有个轻震
+            }, LONG_PRESS_MS);
+        }, { passive: true });
+        // 手指一动就是在滚聊天记录，不是长按
+        wrap.addEventListener('touchmove', cancel, { passive: true });
+        wrap.addEventListener('touchend', cancel);
+        wrap.addEventListener('touchcancel', cancel);
+        // 长按时别弹系统菜单（安卓会弹 contextmenu）
+        wrap.addEventListener('contextmenu', (e) => {
+            if (matchMedia('(hover: none)').matches) e.preventDefault();
+        });
+    }
+    function closeDicePickers(except) {
+        chatPanelMessages.querySelectorAll('.dice-wrap.picker-open').forEach(w => {
+            if (w !== except) w.classList.remove('picker-open');
+        });
+    }
+    // 点表情条以外的地方收起（点表情本身由 wrap 的 click 处理）
+    document.addEventListener('touchstart', (e) => {
+        closeDicePickers(e.target.closest('.dice-wrap.picker-open'));
+    }, { passive: true });
 
     // dice:reactions（Server → Client）{ id, reactions }：只重画那一行，不整屏重渲染
     socket.on('dice:reactions', ({ id, reactions }) => {
