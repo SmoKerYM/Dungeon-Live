@@ -106,7 +106,7 @@ coc_app/
 | VoiceRoll | `voice:start`, `voice:chunk`（ArrayBuffer，16kHz PCM16 单声道）, `voice:stop`, `voice:cancel`, `voice:confirm`（`{ intentId, supernatural }`，后者是符具攻击时勾的「对抗超自然生物」）, `voice:text`（`{ text, via }`：跳过 ASR 直接喂文本，`via='text'` 是聊天框 @ai） |
 | Recap | `recap:fetch`（任何人）；DM 专用：`recap:start`, `recap:chunk`（ArrayBuffer，16kHz PCM16 单声道）, `recap:stop`（`{ brief, people }`＝文本框当前内容）, `recap:cancel`, `recap:retry`（同上）, `recap:update`（`{ brief, people }`）, `recap:clear`, `recap:text`（调试：跳过 ASR） |
 | Combat | 全部仅 DM：`combat:start`, `combat:end`, `combat:setAc`（`{ ac }`，1~40）, `combat:setReveal`（`{ reveal }`） |
-| DiceReaction | `dice:react`（`{ id, emoji }`，再点一次同一个是取消；不能给自己的骰子点） |
+| DiceReaction | `dice:react`（`{ id, emoji }`，再点一次同一个是取消；自己的骰子也能点） |
 | Other | `chat:message`（payload `{ message, to }`，`to` 为玩家名时是私聊）, `dice:roll`, `notes:update` |
 
 ### Server -> Client
@@ -228,7 +228,7 @@ npm start       # Production server
 - **战斗轮（combat）**：DM 用语音或聊天框 `@ai` 说口令（「战斗开始 / 进入战斗轮」「怪物 AC 15 / AC 改成十八」「公开 AC / 不让玩家知道」「结束战斗」），`lib/voice-roll/index.js` 的 `handleTranscript` 遇到 `role === 'DM'` 就转给 `combat.handleDmText`——**只走规则不调 LLM**，判不出来回「没听懂」并列出可说的口令。DM 因此也有麦克风按钮和 `@ai` 建议项。DM 底栏「聊天」左边还有个「⚔️ 战斗」按钮（`toggleCombatFromRail`）：不在战斗时点它打开并固定聊天窗、进入战斗轮；战斗中按钮标红，再点只结束战斗、不动聊天窗。DM 的 banner 是 `⚔️ 战斗中 AC[输入框] ☐告知玩家 ✕`，没有「设置」按钮——改完 AC 停 0.2 秒自动同步；玩家的 banner 公开时是 `⚔️ 战斗中 AC 15`，没公开就只有 `⚔️ 战斗中`。整场战斗只有**一个**怪物 AC（用户 2026-12-12 定）
 - 命中判定（本桌按 5e）：战斗中且设了 AC 时，命中投写入 `hitCheck: { hit, ac, acHidden }`——天然 20 必中、天然 1 必失，其余 `总值 >= AC` 算命中；没设 AC 就照常投、不判。**未命中照样投伤害**，但伤害行整行变灰（`DamageCard.html(..., { missed })`），卡片上醒目的红色「未命中」。玩家也能看到命中 / 未命中，只是 AC 未公开时看不到数值
 - AC 未公开不是只在前端藏：`combat.emitDiceResult` 按身份逐个 socket 发 `dice:result`，`joinSuccess` 的历史也过 `combat.redactEntry`。`acHidden` 是掷骰那一刻的快照，DM 之后再公开，老卡片不补 AC
-- **骰子 reaction**：每条骰子条目有服务端给的 `id`（老历史没有 id，就不能点），`reactions` 存在条目里随聊天历史落盘。交互照 Telegram：**每人每条只留一个表情**（点别的 = 换掉，再点自己那个 = 取消），点别人已经点出来的表情 = 跟一个同样的；iPad / iPhone 没有悬停，**长按**卡片 450ms 打开表情条、点别处收起（`bindLongPress`）；`:hover` 规则包在 `@media (hover: hover)` 里，否则 iOS 点一下 `:hover` 会粘住、普通点按就误开表情条。悬停别人的骰子卡片 0.3s 渐入表情条（浮在卡片内部最下面一行正中），已点出的 reaction 贴卡片左边排，自己的卡片只显示不能点。可用表情在 `server.js` 和 `game.html` 的 `DICE_REACTIONS` 里**各有一份**，改一边要改另一边
+- **骰子 reaction**：每条骰子条目有服务端给的 `id`（老历史没有 id，就不能点），`reactions` 存在条目里随聊天历史落盘。交互照 Telegram：**每人每条只留一个表情**（点别的 = 换掉，再点自己那个 = 取消），点别人已经点出来的表情 = 跟一个同样的；iPad / iPhone 没有悬停，**长按**卡片 450ms 打开表情条、点别处收起（`bindLongPress`）；`:hover` 规则包在 `@media (hover: hover)` 里，否则 iOS 点一下 `:hover` 会粘住、普通点按就误开表情条。悬停骰子卡片（包括自己的）0.3s 渐入表情条（浮在卡片内部最下面一行正中），已点出的 reaction 贴卡片左边排。可用表情在 `server.js` 和 `game.html` 的 `DICE_REACTIONS` 里**各有一份**，改一边要改另一边
 - `data/` is **git-ignored**. Production (`NODE_ENV=production`) reads and writes the Render persistent disk at `/data`; the repo's `data/` is only a local dev snapshot, so untracking it cannot affect deployed data. `map_assets.json` alone runs to tens of MB of Base64
 - Map images are Base64-encoded and can be large (50MB max buffer); stored in `data/map_assets.json`
 - World state persisted to `data/world.json`; debounced 500ms on every mutation

@@ -778,13 +778,13 @@ io.on('connection', (socket) => {
   // 战斗轮（combat:*）。实现在 lib/combat/
   combat.register(socket, { getPlayer: () => gameState.players.get(socket.id) });
 
-  // 骰子卡片的 reaction（所有人，不能给自己的骰子点）。每人每条只能留一个表情：
+  // 骰子卡片的 reaction（所有人，自己的骰子也能点）。每人每条只能留一个表情：
   // 点别的表情 = 换成那个；再点自己已经点的那个 = 取消
   socket.on('dice:react', (data) => {
     const player = gameState.players.get(socket.id);
     if (!player || !data || !DICE_REACTIONS.includes(data.emoji)) return;
     const entry = gameState.chatHistory.find(e => e.type === 'dice' && e.id && e.id === data.id);
-    if (!entry || (entry.name === player.name && entry.role === player.role)) return;
+    if (!entry) return;
 
     const reactions = entry.reactions || (entry.reactions = {});
     const hadSame = (reactions[data.emoji] || []).includes(player.name);

@@ -101,7 +101,7 @@
         #combat-rail-btn.active span:first-child { display: inline-block; animation: combat-swing 0.8s ease-in-out infinite alternate; }
         @keyframes combat-glow {
             0%, 100% { box-shadow: 0 6px 22px rgba(0,0,0,0.45), 0 0 0 0 rgba(231,76,60,0.7); }
-            50%      { box-shadow: 0 6px 22px rgba(0,0,0,0.45), 0 0 18px 4px rgba(231,76,60,0.75); }
+            50%      { box-shadow: 0 6px 22px rgba(0,0,0,0.45), 0 0 9px 1px rgba(231,76,60,0.75); }
         }
         @keyframes combat-swing { from { transform: rotate(-18deg); } to { transform: rotate(18deg); } }
         /* 系统设置了减少动态效果的人不晃 */
@@ -2561,7 +2561,7 @@
     // 卡片下面那行「😂 2  🫳 1」；自己点过的高亮，悬停看是谁点的
     function diceReactionsHtml(entry) {
         const reactions = entry.reactions || {};
-        const canReact = !!entry.id && !isMyMessage(entry);
+        const canReact = !!entry.id;   // 自己的骰子也能点
         return DICE_REACTIONS.filter(r => (reactions[r.emoji] || []).length).map(r => {
             const who = reactions[r.emoji];
             const mine = who.includes(userName) ? ' mine' : '';
@@ -2573,7 +2573,7 @@
         }).join('');
     }
 
-    // 外面套一层：卡片 + reaction 行 + 悬停浮出的表情条（只有别人的骰子才有表情条）
+    // 外面套一层：卡片 + reaction 行 + 悬停浮出的表情条
     function wrapDiceReactions(card, entry) {
         const wrap = document.createElement('div');
         wrap.className = 'dice-wrap';
@@ -2584,15 +2584,13 @@
         wrap.appendChild(row);
         if (!entry.id) return wrap;   // 老历史条目没有 id，点了服务端也认不出来
         wrap.dataset.diceId = entry.id;
-        if (!isMyMessage(entry)) {
-            const picker = document.createElement('div');
-            picker.className = 'dice-react-picker';
-            picker.innerHTML = DICE_REACTIONS.map(r =>
-                `<button type="button" data-emoji="${escapeAttr(r.emoji)}" title="${escapeAttr(r.title)}">${r.emoji}</button>`
-            ).join('');
-            // 浮在卡片内部最下面一行，所以挂在卡片上（卡片是 position: relative）
-            card.appendChild(picker);
-        }
+        const picker = document.createElement('div');
+        picker.className = 'dice-react-picker';
+        picker.innerHTML = DICE_REACTIONS.map(r =>
+            `<button type="button" data-emoji="${escapeAttr(r.emoji)}" title="${escapeAttr(r.title)}">${r.emoji}</button>`
+        ).join('');
+        // 浮在卡片内部最下面一行，所以挂在卡片上（卡片是 position: relative）
+        card.appendChild(picker);
         wrap.addEventListener('click', (e) => {
             const btn = e.target.closest('button[data-emoji]');
             if (btn) {
